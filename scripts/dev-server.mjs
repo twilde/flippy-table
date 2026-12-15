@@ -1,6 +1,7 @@
 // Zero-dependency local dev server that runs the exact Cloudflare Worker (worker/index.js)
 // alongside ./public static assets (with CSP headers) on http://localhost:8788.
 
+import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -30,6 +31,22 @@ const SECURITY_HEADERS = {
     "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'",
 };
 
+function getLocalGitVersion() {
+  try {
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: path.resolve(__dirname, '..'),
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    if (/^[0-9a-f]{7,40}$/i.test(sha)) {
+      return { sha: sha.toLowerCase(), short: sha.slice(0, 7).toLowerCase() };
+    }
+  } catch {
+    // Ignore git errors.
+  }
+  return { sha: null, short: 'dev' };
+}
+
 async function serveStaticAsset(pathname) {
   const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   const resolved = path.resolve(PUBLIC_DIR, rel);
@@ -49,6 +66,16 @@ async function serveStaticAsset(pathname) {
       },
     });
   } catch {
+    if (pathname === '/version.json') {
+      return new Response(JSON.stringify(getLocalGitVersion()), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+          ...SECURITY_HEADERS,
+        },
+      });
+    }
     return null;
   }
 }

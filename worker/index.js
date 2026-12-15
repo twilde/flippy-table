@@ -216,6 +216,11 @@ export default {
       });
     }
 
+    if (pathname === '/version.json') {
+      // Fallback only reached if public/version.json was not stamped during build.
+      return jsonResponse({ sha: null, short: 'dev' });
+    }
+
     if (pathname.startsWith('/api/')) {
       return jsonResponse({ error: 'Not found.' }, 404);
     }

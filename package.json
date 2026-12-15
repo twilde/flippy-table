@@ -9,10 +9,12 @@
     "node": ">=20"
   },
   "scripts": {
+    "build": "node scripts/stamp-version.mjs",
     "dev": "npx wrangler dev",
     "serve": "node scripts/dev-server.mjs",
+    "predeploy": "npm run build",
     "deploy": "npx wrangler deploy",
-    "check": "node --check public/js/sim.js public/js/sprites.js public/js/game.js public/js/audio.js public/js/storage.js public/js/verify.js public/js/main.js worker/crypto.js worker/index.js scripts/dev-server.mjs scripts/test-signing.mjs",
+    "check": "node --check public/js/sim.js public/js/sprites.js public/js/game.js public/js/audio.js public/js/storage.js public/js/verify.js public/js/main.js worker/crypto.js worker/index.js scripts/dev-server.mjs scripts/test-signing.mjs scripts/stamp-version.mjs",
     "test:crypto": "node scripts/test-signing.mjs"
   }
 }

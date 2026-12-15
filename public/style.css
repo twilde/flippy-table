@@ -1007,6 +1007,21 @@ kbd {
   border-color: var(--cyan);
 }
 
+.footer-version {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.footer-version[hidden] {
+  display: none;
+}
+
+.footer-sha {
+  color: var(--muted);
+  border-bottom-color: rgba(183, 174, 196, 0.35);
+}
+
 /* 404 Page */
 .page-404 {
   min-height: 100vh;

@@ -3,6 +3,7 @@
 ## Development & testing
 
 ```sh
+npm run build        # Stamp gitignored public/version.json with current commit SHA
 npm run serve        # Zero-dependency local Worker + static assets at http://localhost:8788
 npm run dev          # Wrangler local preview (Cloudflare Workers runtime)
 npm run check        # Syntax-check all client, Worker, and script ES modules

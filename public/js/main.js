@@ -98,6 +98,8 @@ const summaryBest = document.getElementById('summary-best');
 const summaryChain = document.getElementById('summary-chain');
 const summaryDistance = document.getElementById('summary-distance');
 const storageNote = document.getElementById('storage-note');
+const footerVersion = document.getElementById('footer-version');
+const footerShaLink = document.getElementById('footer-sha-link');
 
 // Signing UI elements
 const certBox = document.getElementById('cert-box');
@@ -492,6 +494,31 @@ syncClearBestButton(loadHighScore(activeMode));
 resizeCanvas();
 game.startLoop();
 
+async function initFooterVersion() {
+  if (!footerVersion || !footerShaLink) return;
+  try {
+    const res = await fetch('/version.json', {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data?.short) return;
+    footerShaLink.textContent = data.short;
+    if (typeof data.sha === 'string' && /^[0-9a-f]{7,40}$/i.test(data.sha)) {
+      footerShaLink.href = `https://github.com/twilde/flippy-table/commit/${data.sha}`;
+      footerShaLink.title = `Deployed commit ${data.short}`;
+    } else {
+      footerShaLink.href = 'https://github.com/twilde/flippy-table';
+      footerShaLink.title = 'Local development build';
+    }
+    footerVersion.hidden = false;
+  } catch {
+    // Keep version badge hidden if unavailable.
+  }
+}
+
+initFooterVersion();
 initCryptoCapability().then(() => {
   checkHashForCertificate();
 });
