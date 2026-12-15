@@ -1,6 +1,10 @@
 # Flippy Table `(╯°□°)╯︵ ┻━┻`
 
+**Play live at [tableflip.meme](https://tableflip.meme/)**
+
 A lightweight, zero-dependency retro arcade web game built for **Cloudflare Workers Static Assets**, featuring **two original table-flipping modes**, a flaming-table crash effect, and **stateless Ed25519 cryptographic high-score certificates** backed by deterministic server-side replay verification.
+
+![Flippy Table gameplay in Classic Flip mode](docs/screenshot.png)
 
 ## Game Modes
 
