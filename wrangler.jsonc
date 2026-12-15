@@ -1,0 +1,12 @@
+{
+  // Cloudflare Workers deployment: static assets in ./public + stateless Ed25519 signing Worker.
+  // Static requests are served directly by Cloudflare Assets; /api/* routes hit worker/index.js.
+  "name": "flippy-table",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-14",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page"
+  }
+}

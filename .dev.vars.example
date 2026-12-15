@@ -1,0 +1,4 @@
+# Copy to .dev.vars for local Wrangler testing with a custom Ed25519 signing seed.
+# Never commit .dev.vars. Generate a 32-byte seed with:
+#   openssl rand -base64 32
+SCORE_SIGNING_KEY=

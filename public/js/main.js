@@ -1,0 +1,774 @@
+import { ArcadeAudio } from './audio.js';
+import { FlippyTableGame } from './game.js';
+import { WORLD_WIDTH, WORLD_HEIGHT } from './sprites.js';
+import { normalizeMode } from './sim.js';
+import {
+  loadMode,
+  saveMode,
+  loadHighScore,
+  saveHighScore,
+  clearHighScore,
+  loadBestCertificate,
+  saveBestCertificate,
+  loadTag,
+  saveTag,
+  isPersistentStorageAvailable,
+  loadMuted,
+  saveMuted,
+} from './storage.js';
+import {
+  fetchPublicKeyInfo,
+  requestRunChallenge,
+  signRunReplay,
+  verifyScoreCertificate,
+  buildShareUrl,
+  tamperTokenPayload,
+  extractTokenString,
+  getModeLabel,
+} from './verify.js';
+
+const MODE_META = {
+  classic: {
+    label: 'Classic Flip',
+    short: 'CLASSIC FLIP',
+    scoreLabel: 'GATES',
+    summaryScoreLabel: 'Gates',
+    auxLabel: 'FLIPS',
+    summaryAuxLabel: 'Flips',
+    copy: "Tap to flip your table through stacked office columns. +1 per gate cleared — don't touch the floor!",
+    hintHtml:
+      '<kbd>Space</kbd> / <kbd>↑</kbd> / <kbd>Click</kbd> / <kbd>Tap</kbd> — tap rhythmically to flip through gaps',
+    zeroScoreNote: 'Clear at least 1 gate to mint a signed certificate.',
+    switchLabel: 'Try Office Chaos',
+  },
+  chaos: {
+    label: 'Office Chaos',
+    short: 'OFFICE CHAOS',
+    scoreLabel: 'SCORE',
+    summaryScoreLabel: 'Score',
+    auxLabel: 'CHAIN',
+    summaryAuxLabel: 'Max Chain',
+    copy: 'Tap or hold to tumble-climb higher and rack up chain multipliers. Dodge chairs, lamps, flying mugs & printer lasers.',
+    hintHtml:
+      '<kbd>Space</kbd> / <kbd>↑</kbd> / <kbd>Click</kbd> / <kbd>Tap</kbd> — hold to keep flipping higher',
+    zeroScoreNote: 'Score above 0 to mint a signed certificate.',
+    switchLabel: 'Try Classic Flip',
+  },
+};
+
+const canvas = document.getElementById('game-canvas');
+const stageWrap = document.getElementById('stage-wrap');
+
+const hudScoreLabel = document.getElementById('hud-score-label');
+const hudScore = document.getElementById('hud-score');
+const hudBest = document.getElementById('hud-best');
+const hudAuxLabel = document.getElementById('hud-aux-label');
+const hudChain = document.getElementById('hud-chain');
+const hudChainPill = document.getElementById('hud-chain-pill');
+
+const btnClearBest = document.getElementById('btn-clear-best');
+const btnOpenVerify = document.getElementById('btn-open-verify');
+const btnPause = document.getElementById('btn-pause');
+const btnMute = document.getElementById('btn-mute');
+const modeButtons = Array.from(document.querySelectorAll('[data-mode-select]'));
+
+const overlayReady = document.getElementById('overlay-ready');
+const overlayPaused = document.getElementById('overlay-paused');
+const overlayGameover = document.getElementById('overlay-gameover');
+
+const readyModeCopy = document.getElementById('ready-mode-copy');
+const readyControlHint = document.getElementById('ready-control-hint');
+
+const btnStart = document.getElementById('btn-start');
+const btnResume = document.getElementById('btn-resume');
+const btnRestartPaused = document.getElementById('btn-restart-paused');
+const btnRetry = document.getElementById('btn-retry');
+const btnSwitchModeGameover = document.getElementById('btn-switch-mode-gameover');
+
+const badgeGameoverMode = document.getElementById('badge-gameover-mode');
+const badgeNewBest = document.getElementById('badge-new-best');
+const summaryScoreLabel = document.getElementById('summary-score-label');
+const summaryAuxLabel = document.getElementById('summary-aux-label');
+const summaryScore = document.getElementById('summary-score');
+const summaryBest = document.getElementById('summary-best');
+const summaryChain = document.getElementById('summary-chain');
+const summaryDistance = document.getElementById('summary-distance');
+const storageNote = document.getElementById('storage-note');
+
+// Signing UI elements
+const certBox = document.getElementById('cert-box');
+const certFormRow = document.getElementById('cert-form-row');
+const inputTag = document.getElementById('input-tag');
+const btnSignScore = document.getElementById('btn-sign-score');
+const certSigned = document.getElementById('cert-signed');
+const certTokenOutput = document.getElementById('cert-token-output');
+const btnCopyToken = document.getElementById('btn-copy-token');
+const btnCopyLink = document.getElementById('btn-copy-link');
+const btnInspectCert = document.getElementById('btn-inspect-cert');
+const certStatus = document.getElementById('cert-status');
+
+// Verify Modal elements
+const modalVerify = document.getElementById('modal-verify');
+const btnCloseVerify = document.getElementById('btn-close-verify');
+const verifyKeyMeta = document.getElementById('verify-key-meta');
+const verifyInput = document.getElementById('verify-input');
+const btnRunVerify = document.getElementById('btn-run-verify');
+const btnLoadMyCert = document.getElementById('btn-load-my-cert');
+const btnTestTamper = document.getElementById('btn-test-tamper');
+const verifyResult = document.getElementById('verify-result');
+
+const persistent = isPersistentStorageAvailable();
+if (!persistent && storageNote) {
+  storageNote.textContent =
+    'No accounts, no tracking. Browser storage is disabled — high scores are kept for this session only.';
+}
+
+let activeMode = loadMode();
+const audio = new ArcadeAudio(loadMuted());
+inputTag.value = loadTag();
+
+let signingAvailable = false;
+let prefetchedChallenge = null;
+let prefetchInFlight = false;
+let latestSignedToken = '';
+let lastVerifiedToken = '';
+
+async function prefetchNextChallenge() {
+  if (prefetchInFlight) return;
+  prefetchInFlight = true;
+  try {
+    const ch = await requestRunChallenge();
+    if (ch) {
+      prefetchedChallenge = ch;
+      signingAvailable = true;
+    }
+  } finally {
+    prefetchInFlight = false;
+  }
+}
+
+function consumePrefetchedChallenge() {
+  const ch = prefetchedChallenge;
+  prefetchedChallenge = null;
+  if (signingAvailable) {
+    prefetchNextChallenge();
+  }
+  return ch;
+}
+
+async function initCryptoCapability() {
+  const info = await fetchPublicKeyInfo();
+  signingAvailable = info.available;
+  if (info.available) {
+    verifyKeyMeta.textContent = info.dev
+      ? `Ed25519 · kid ${info.kid} · LOCAL DEV KEY`
+      : `Ed25519 · kid ${info.kid} · stateless replay-verified`;
+    prefetchNextChallenge();
+  } else {
+    verifyKeyMeta.textContent = 'Run via Cloudflare Worker (npm run dev) to sign & verify scores';
+  }
+  syncMyBestCertButton();
+}
+
+function syncMuteButton() {
+  const muted = audio.isMuted();
+  btnMute.classList.toggle('is-muted', muted);
+  btnMute.setAttribute('aria-pressed', String(muted));
+  btnMute.title = muted ? 'Unmute sound (M)' : 'Mute sound (M)';
+}
+
+function syncClearBestButton(best) {
+  btnClearBest.hidden = best <= 0;
+}
+
+function getAvailableSavedCert() {
+  return loadBestCertificate(activeMode) || loadBestCertificate(activeMode === 'classic' ? 'chaos' : 'classic');
+}
+
+function syncMyBestCertButton() {
+  btnLoadMyCert.hidden = !getAvailableSavedCert();
+}
+
+function syncModeUI(mode) {
+  const meta = MODE_META[mode];
+  hudScoreLabel.textContent = meta.scoreLabel;
+  hudAuxLabel.textContent = meta.auxLabel;
+  summaryScoreLabel.textContent = meta.summaryScoreLabel;
+  summaryAuxLabel.textContent = meta.summaryAuxLabel;
+  readyModeCopy.textContent = meta.copy;
+  readyControlHint.innerHTML = meta.hintHtml;
+  badgeGameoverMode.textContent = meta.short;
+  badgeGameoverMode.classList.toggle('is-chaos', mode === 'chaos');
+  btnSwitchModeGameover.textContent = meta.switchLabel;
+
+  for (const btn of modeButtons) {
+    const isMatch = btn.dataset.modeSelect === mode;
+    btn.classList.toggle('is-active', isMatch);
+    btn.setAttribute('aria-pressed', String(isMatch));
+  }
+  syncMyBestCertButton();
+}
+
+function setCertStatus(message, tone = '') {
+  certStatus.textContent = message;
+  certStatus.classList.remove('is-ok', 'is-warn', 'is-err');
+  if (tone) {
+    certStatus.classList.add(tone);
+  }
+}
+
+function resetCertPanel(summary) {
+  latestSignedToken = '';
+  certTokenOutput.value = '';
+  certSigned.hidden = true;
+  btnSignScore.disabled = false;
+  btnSignScore.textContent = 'Sign Score (Ed25519)';
+  setCertStatus('');
+
+  if (!signingAvailable) {
+    certBox.hidden = true;
+    return;
+  }
+
+  certBox.hidden = false;
+  const meta = MODE_META[summary.mode || activeMode];
+  if (summary.score <= 0) {
+    certFormRow.hidden = true;
+    setCertStatus(meta.zeroScoreNote);
+  } else if (!summary.hasRunToken) {
+    certFormRow.hidden = true;
+    setCertStatus('Run started before server seed arrived — play one more run to sign!', 'is-warn');
+  } else {
+    certFormRow.hidden = false;
+  }
+}
+
+async function copyText(text, button, label) {
+  try {
+    await navigator.clipboard.writeText(text);
+    const original = button.textContent;
+    button.textContent = label;
+    setTimeout(() => {
+      button.textContent = original;
+    }, 1500);
+  } catch {
+    certTokenOutput.focus();
+    certTokenOutput.select();
+  }
+}
+
+function formatTimestamp(tsSec) {
+  if (!Number.isFinite(tsSec)) return 'Unknown';
+  try {
+    return new Date(tsSec * 1000).toLocaleString(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+  } catch {
+    return new Date(tsSec * 1000).toISOString();
+  }
+}
+
+function renderVerifyResult(res) {
+  verifyResult.hidden = false;
+  verifyResult.classList.remove('is-valid', 'is-dev', 'is-invalid');
+  verifyResult.replaceChildren();
+
+  if (!res.valid) {
+    verifyResult.classList.add('is-invalid');
+    btnTestTamper.hidden = true;
+    lastVerifiedToken = '';
+
+    const banner = document.createElement('div');
+    banner.className = 'verify-banner';
+    banner.textContent = '✗ INVALID CERTIFICATE';
+
+    const msg = document.createElement('p');
+    msg.className = 'verify-error-text';
+    msg.textContent = res.error || 'Signature verification failed.';
+
+    verifyResult.append(banner, msg);
+    if (res.method) {
+      const meta = document.createElement('p');
+      meta.className = 'verify-meta';
+      meta.textContent = `Checked via ${res.method}`;
+      verifyResult.append(meta);
+    }
+    return;
+  }
+
+  const p = res.payload || {};
+  const certMode = p.m === 'classic' ? 'classic' : 'chaos';
+  lastVerifiedToken = res.token || '';
+  btnTestTamper.hidden = !lastVerifiedToken;
+  verifyResult.classList.add(res.dev ? 'is-dev' : 'is-valid');
+
+  const banner = document.createElement('div');
+  banner.className = 'verify-banner';
+  const titleSpan = document.createElement('span');
+  titleSpan.textContent = res.dev
+    ? '✓ VALID SIGNATURE (LOCAL DEV KEY)'
+    : '✓ VERIFIED HIGH SCORE';
+  banner.append(titleSpan);
+
+  const badges = document.createElement('span');
+  badges.className = 'verify-badges';
+
+  const modeChip = document.createElement('span');
+  modeChip.className = `badge-mode${certMode === 'chaos' ? ' is-chaos' : ''}`;
+  modeChip.textContent = getModeLabel(certMode).toUpperCase();
+  badges.append(modeChip);
+
+  if (p.tag) {
+    const chip = document.createElement('span');
+    chip.className = 'verify-tag-chip';
+    chip.textContent = p.tag;
+    badges.append(chip);
+  }
+  banner.append(badges);
+
+  const grid = document.createElement('dl');
+  grid.className = 'verify-grid';
+  const stats =
+    certMode === 'classic'
+      ? [
+          ['Gates', Number(p.sc || 0).toLocaleString()],
+          ['Flips', Number(p.fl || 0).toLocaleString()],
+          ['Distance', `${Number(p.d || 0)}m`],
+          ['Peak Tap', `×${Number(p.mc || 0)}`],
+        ]
+      : [
+          ['Score', Number(p.sc || 0).toLocaleString()],
+          ['Distance', `${Number(p.d || 0)}m`],
+          ['Max Chain', `×${Number(p.mc || 0)}`],
+          ['Flips', Number(p.fl || 0).toLocaleString()],
+        ];
+  for (const [label, value] of stats) {
+    const item = document.createElement('div');
+    item.className = 'verify-stat';
+    const dt = document.createElement('dt');
+    dt.textContent = label;
+    const dd = document.createElement('dd');
+    dd.textContent = value;
+    item.append(dt, dd);
+    grid.append(item);
+  }
+
+  const meta = document.createElement('p');
+  meta.className = 'verify-meta';
+  meta.textContent =
+    `Issued: ${formatTimestamp(p.ts)} · Key ID: ${res.kid || p.kid || 'unknown'} · ${
+      res.method || 'Ed25519'
+    }`;
+
+  verifyResult.append(banner, grid, meta);
+}
+
+async function runVerification(tokenText) {
+  const res = await verifyScoreCertificate(tokenText);
+  renderVerifyResult(res);
+}
+
+function openVerifyModal(prefillToken = '') {
+  if (game.state === 'playing') {
+    game.togglePause();
+  }
+  modalVerify.hidden = false;
+  syncMyBestCertButton();
+
+  if (prefillToken) {
+    verifyInput.value = prefillToken;
+    runVerification(prefillToken);
+  } else {
+    verifyInput.focus();
+  }
+}
+
+function closeVerifyModal() {
+  modalVerify.hidden = true;
+  if (window.location.hash.startsWith('#verify=')) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  }
+}
+
+function isVerifyModalOpen() {
+  return !modalVerify.hidden;
+}
+
+function resizeCanvas() {
+  const rect = stageWrap.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const targetW = Math.max(WORLD_WIDTH, Math.round(rect.width * dpr));
+  const targetH = Math.max(WORLD_HEIGHT, Math.round(rect.height * dpr));
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+}
+
+let lastDisplayedScore = -1;
+let lastDisplayedBest = -1;
+let lastDisplayedAux = '';
+
+function selectMode(nextMode) {
+  const clean = normalizeMode(nextMode);
+  if (clean === activeMode && game.state === 'ready') return;
+  activeMode = clean;
+  saveMode(activeMode);
+  lastDisplayedScore = -1;
+  lastDisplayedBest = -1;
+  lastDisplayedAux = '';
+  syncModeUI(activeMode);
+  const modeBest = loadHighScore(activeMode);
+  game.setMode(activeMode, modeBest);
+}
+
+const game = new FlippyTableGame(canvas, {
+  audio,
+  initialMode: activeMode,
+  initialHighScore: loadHighScore(activeMode),
+  getNextChallenge: consumePrefetchedChallenge,
+  onHudUpdate({ mode, score, highScore, chain, flipsCount }) {
+    if (score !== lastDisplayedScore) {
+      lastDisplayedScore = score;
+      hudScore.textContent = score.toLocaleString();
+    }
+    if (highScore !== lastDisplayedBest) {
+      lastDisplayedBest = highScore;
+      hudBest.textContent = highScore.toLocaleString();
+      syncClearBestButton(highScore);
+    }
+    const auxText = mode === 'classic' ? String(flipsCount || 0) : `×${chain}`;
+    if (auxText !== lastDisplayedAux) {
+      lastDisplayedAux = auxText;
+      hudChain.textContent = auxText;
+      hudChainPill.classList.toggle('is-warm', mode === 'chaos' && chain >= 3 && chain < 6);
+      hudChainPill.classList.toggle('is-hot', mode === 'chaos' && chain >= 6);
+    }
+  },
+  onStateChange(state, summary) {
+    overlayReady.hidden = state !== 'ready';
+    overlayPaused.hidden = state !== 'paused';
+    overlayGameover.hidden = state !== 'gameover';
+
+    const isPaused = state === 'paused';
+    btnPause.disabled = state !== 'playing' && !isPaused;
+    btnPause.classList.toggle('is-paused', isPaused);
+    btnPause.setAttribute('aria-pressed', String(isPaused));
+    btnPause.setAttribute('aria-label', isPaused ? 'Resume game' : 'Pause game');
+    btnPause.title = isPaused ? 'Resume (P)' : 'Pause (P)';
+
+    if (state === 'gameover') {
+      if (summary.highScore > 0) {
+        saveHighScore(activeMode, summary.highScore);
+      }
+      summaryScore.textContent = summary.score.toLocaleString();
+      summaryBest.textContent = summary.highScore.toLocaleString();
+      summaryChain.textContent =
+        activeMode === 'classic' ? summary.flipsCount.toLocaleString() : `×${summary.maxChain}`;
+      summaryDistance.textContent = `${summary.distance}m`;
+      badgeNewBest.hidden = !summary.isNewBest;
+      syncClearBestButton(summary.highScore);
+      resetCertPanel(summary);
+      if (signingAvailable && !prefetchedChallenge) {
+        prefetchNextChallenge();
+      }
+    }
+  },
+});
+
+syncModeUI(activeMode);
+syncMuteButton();
+syncClearBestButton(loadHighScore(activeMode));
+resizeCanvas();
+game.startLoop();
+
+initCryptoCapability().then(() => {
+  checkHashForCertificate();
+});
+
+function checkHashForCertificate() {
+  if (!window.location.hash) return;
+  const extracted = extractTokenString(window.location.hash);
+  if (extracted && extracted.startsWith('FT1.')) {
+    openVerifyModal(extracted);
+  }
+}
+
+window.addEventListener('hashchange', checkHashForCertificate);
+window.addEventListener('resize', resizeCanvas);
+
+// Mode switcher buttons (topbar + start card)
+for (const btn of modeButtons) {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    selectMode(btn.dataset.modeSelect);
+  });
+}
+
+btnSwitchModeGameover.addEventListener('click', (e) => {
+  e.stopPropagation();
+  selectMode(activeMode === 'classic' ? 'chaos' : 'classic');
+});
+
+// Game overlay buttons
+btnStart.addEventListener('click', (e) => {
+  e.stopPropagation();
+  game.beginRun(false);
+});
+
+btnRetry.addEventListener('click', (e) => {
+  e.stopPropagation();
+  game.restart(false);
+});
+
+btnResume.addEventListener('click', (e) => {
+  e.stopPropagation();
+  game.togglePause();
+});
+
+btnRestartPaused.addEventListener('click', (e) => {
+  e.stopPropagation();
+  game.restart(false);
+});
+
+btnPause.addEventListener('click', () => {
+  game.togglePause();
+});
+
+btnMute.addEventListener('click', () => {
+  const next = !audio.isMuted();
+  audio.setMuted(next);
+  saveMuted(next);
+  syncMuteButton();
+});
+
+btnClearBest.addEventListener('click', () => {
+  clearHighScore(activeMode);
+  game.setHighScore(0);
+  summaryBest.textContent = '0';
+  badgeNewBest.hidden = true;
+  syncMyBestCertButton();
+});
+
+// Signing flow on Game Over
+inputTag.addEventListener('input', () => {
+  const cleaned = inputTag.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 8);
+  if (inputTag.value !== cleaned) {
+    inputTag.value = cleaned;
+  }
+  saveTag(cleaned);
+});
+
+btnSignScore.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const bundle = game.getReplayBundle();
+  if (!bundle) {
+    setCertStatus('No verifiable replay available for this run.', 'is-err');
+    return;
+  }
+
+  btnSignScore.disabled = true;
+  btnSignScore.textContent = 'Replaying & signing…';
+  setCertStatus('Running deterministic physics replay on Worker…');
+
+  const tag = inputTag.value.trim();
+  saveTag(tag);
+
+  const result = await signRunReplay({
+    ...bundle,
+    tag,
+  });
+
+  if (!result.ok) {
+    btnSignScore.disabled = false;
+    btnSignScore.textContent = 'Sign Score (Ed25519)';
+    setCertStatus(result.error || 'Could not sign score.', 'is-err');
+    return;
+  }
+
+  latestSignedToken = result.token;
+  certTokenOutput.value = result.token;
+  certFormRow.hidden = true;
+  certSigned.hidden = false;
+
+  if (result.payload.sc >= game.highScore) {
+    saveBestCertificate(bundle.mode, result.token);
+    syncMyBestCertButton();
+  }
+
+  setCertStatus(
+    result.dev
+      ? `✓ Replay verified · Signed with local dev key (kid ${result.kid})`
+      : `✓ Replay verified · Ed25519 signed (kid ${result.kid})`,
+    result.dev ? 'is-warn' : 'is-ok'
+  );
+});
+
+btnCopyToken.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (latestSignedToken) {
+    copyText(latestSignedToken, btnCopyToken, 'Copied!');
+  }
+});
+
+btnCopyLink.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (latestSignedToken) {
+    copyText(buildShareUrl(latestSignedToken), btnCopyLink, 'Link Copied!');
+  }
+});
+
+btnInspectCert.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (latestSignedToken) {
+    openVerifyModal(latestSignedToken);
+  }
+});
+
+// Verify modal events
+btnOpenVerify.addEventListener('click', () => {
+  openVerifyModal('');
+});
+
+btnCloseVerify.addEventListener('click', () => {
+  closeVerifyModal();
+});
+
+modalVerify.addEventListener('click', (e) => {
+  if (e.target === modalVerify) {
+    closeVerifyModal();
+  }
+});
+
+btnRunVerify.addEventListener('click', () => {
+  runVerification(verifyInput.value);
+});
+
+btnLoadMyCert.addEventListener('click', () => {
+  const saved = getAvailableSavedCert();
+  if (saved) {
+    verifyInput.value = saved;
+    runVerification(saved);
+  }
+});
+
+btnTestTamper.addEventListener('click', () => {
+  if (!lastVerifiedToken) return;
+  const tampered = tamperTokenPayload(lastVerifiedToken);
+  verifyInput.value = tampered;
+  runVerification(tampered);
+});
+
+verifyInput.addEventListener('paste', () => {
+  setTimeout(() => {
+    if (verifyInput.value.trim()) {
+      runVerification(verifyInput.value);
+    }
+  }, 20);
+});
+
+// Pointer / Touch input directly on the stage
+let activePointerId = null;
+
+stageWrap.addEventListener('pointerdown', (e) => {
+  if (isVerifyModalOpen()) return;
+  if (e.target.closest('button, a, input, textarea, .cert-box')) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+  e.preventDefault();
+  activePointerId = e.pointerId;
+  stageWrap.setPointerCapture?.(e.pointerId);
+  game.pressFlip();
+});
+
+function handlePointerEnd(e) {
+  if (activePointerId !== null && e.pointerId === activePointerId) {
+    activePointerId = null;
+    game.releaseFlip();
+  }
+}
+
+stageWrap.addEventListener('pointerup', handlePointerEnd);
+stageWrap.addEventListener('pointercancel', handlePointerEnd);
+
+// Keyboard input
+const FLIP_KEYS = new Set(['Space', 'ArrowUp', 'KeyW']);
+let flipKeyDown = false;
+
+function isTypingInField(target) {
+  return Boolean(target && target.closest('input, textarea, [contenteditable="true"]'));
+}
+
+window.addEventListener('keydown', (e) => {
+  if (isVerifyModalOpen()) {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      closeVerifyModal();
+    }
+    return;
+  }
+
+  if (isTypingInField(e.target)) {
+    if (e.code === 'Enter' && e.target === inputTag && !btnSignScore.disabled) {
+      e.preventDefault();
+      btnSignScore.click();
+    }
+    return;
+  }
+
+  if (FLIP_KEYS.has(e.code)) {
+    if (game.state === 'playing' || !e.target.closest('button')) {
+      e.preventDefault();
+      if (!flipKeyDown) {
+        flipKeyDown = true;
+        game.pressFlip();
+      }
+    }
+    return;
+  }
+
+  if (e.code === 'Enter' && (game.state === 'ready' || game.state === 'gameover')) {
+    e.preventDefault();
+    game.pressFlip();
+    game.releaseFlip();
+    return;
+  }
+
+  if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) {
+    if (game.state === 'playing' || game.state === 'paused') {
+      e.preventDefault();
+      game.togglePause();
+    }
+    return;
+  }
+
+  if (e.code === 'KeyM' && !e.repeat) {
+    const next = !audio.isMuted();
+    audio.setMuted(next);
+    saveMuted(next);
+    syncMuteButton();
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  if (FLIP_KEYS.has(e.code)) {
+    flipKeyDown = false;
+    game.releaseFlip();
+  }
+});
+
+window.addEventListener('blur', () => {
+  flipKeyDown = false;
+  activePointerId = null;
+  game.releaseFlip();
+  if (game.state === 'playing') {
+    game.togglePause();
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && game.state === 'playing') {
+    game.togglePause();
+  }
+});

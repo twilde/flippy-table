@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      name="description"
+      content="Flippy Table — two retro arcade table-flipping modes with stateless Ed25519 replay-verified high scores."
+    />
+    <title>Flippy Table (╯°□°)╯︵ ┻━┻</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/js/main.js"></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <h1 class="title">FLIPPY TABLE</h1>
+          <div class="mode-switch mode-switch-compact" role="group" aria-label="Game mode">
+            <button
+              type="button"
+              class="mode-btn is-active"
+              data-mode-select="classic"
+              aria-pressed="true"
+            >
+              Classic
+            </button>
+            <button
+              type="button"
+              class="mode-btn"
+              data-mode-select="chaos"
+              aria-pressed="false"
+            >
+              Chaos
+            </button>
+          </div>
+        </div>
+
+        <div class="hud" role="status" aria-live="off">
+          <div class="stat-pill">
+            <span class="stat-label" id="hud-score-label">GATES</span>
+            <span class="stat-value" id="hud-score">0</span>
+          </div>
+
+          <div class="stat-pill stat-pill-best">
+            <span class="stat-label">BEST</span>
+            <span class="stat-value" id="hud-best">0</span>
+            <button
+              type="button"
+              id="btn-clear-best"
+              class="icon-mini"
+              title="Clear saved high score for this mode"
+              aria-label="Clear saved high score for this mode"
+              hidden
+            >
+              ×
+            </button>
+          </div>
+
+          <div class="stat-pill stat-pill-chain" id="hud-chain-pill">
+            <span class="stat-label" id="hud-aux-label">FLIPS</span>
+            <span class="stat-value" id="hud-chain">0</span>
+          </div>
+
+          <div class="hud-actions">
+            <button
+              type="button"
+              id="btn-open-verify"
+              class="pill-btn"
+              title="Verify a signed high-score certificate"
+            >
+              <svg class="icon-svg icon-shield" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M12 3 5 6v6c0 4.5 3 8.2 7 9.5 4-1.3 7-5 7-9.5V6l-7-3Z"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d="m9 12.2 2 2 4.2-4.4"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span>Verify</span>
+            </button>
+
+            <button
+              type="button"
+              id="btn-pause"
+              class="icon-btn"
+              title="Pause (P)"
+              aria-label="Pause game"
+              aria-pressed="false"
+              disabled
+            >
+              <svg class="icon-svg icon-pause" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="6" y="4" width="4" height="16" rx="1.2" fill="currentColor" />
+                <rect x="14" y="4" width="4" height="16" rx="1.2" fill="currentColor" />
+              </svg>
+              <svg class="icon-svg icon-play" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M7 4.8v14.4a1 1 0 0 0 1.5.86l11.2-7.2a1 1 0 0 0 0-1.72L8.5 3.94A1 1 0 0 0 7 4.8Z"
+                  fill="currentColor"
+                />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              id="btn-mute"
+              class="icon-btn"
+              title="Mute sound (M)"
+              aria-label="Toggle sound"
+              aria-pressed="false"
+            >
+              <svg class="icon-svg icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M4 9.5h4.2L13 5.2v13.6l-4.8-4.3H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z"
+                  fill="currentColor"
+                />
+                <path
+                  d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <svg class="icon-svg icon-sound-off" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M4 9.5h4.2L13 5.2v13.6l-4.8-4.3H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z"
+                  fill="currentColor"
+                />
+                <path
+                  d="M16.5 9.5 21 14m0-4.5L16.5 14"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <section class="stage-wrap" id="stage-wrap" aria-label="Flippy Table game canvas">
+        <canvas
+          id="game-canvas"
+          width="960"
+          height="540"
+          aria-label="Flippy Table playfield"
+        ></canvas>
+
+        <!-- Start Screen Overlay -->
+        <div class="overlay" id="overlay-ready">
+          <div class="card card-start">
+            <p class="kaomoji-hero" aria-hidden="true">(╯°□°)╯︵ ┻━┻</p>
+            <h2 class="card-title">Ready to Flip?</h2>
+
+            <div class="mode-picker" role="group" aria-label="Select game mode">
+              <button
+                type="button"
+                class="mode-card is-active"
+                data-mode-select="classic"
+                aria-pressed="true"
+              >
+                <span class="mode-card-name">Classic Flip</span>
+                <span class="mode-card-desc">One-tap rhythm · thread office columns</span>
+              </button>
+              <button
+                type="button"
+                class="mode-card"
+                data-mode-select="chaos"
+                aria-pressed="false"
+              >
+                <span class="mode-card-name">Office Chaos</span>
+                <span class="mode-card-desc">Hold to tumble-climb · dodge hazards</span>
+              </button>
+            </div>
+
+            <p class="card-copy" id="ready-mode-copy">
+              Tap to flip your table through stacked office columns. +1 per gate cleared — don't
+              touch the floor!
+            </p>
+            <button type="button" class="btn btn-primary" id="btn-start">Flip Table</button>
+            <p class="control-hint" id="ready-control-hint">
+              <kbd>Space</kbd> / <kbd>↑</kbd> / <kbd>Click</kbd> / <kbd>Tap</kbd> — tap to flip
+              through each gap
+            </p>
+          </div>
+        </div>
+
+        <!-- Pause Overlay -->
+        <div class="overlay" id="overlay-paused" hidden>
+          <div class="card card-compact">
+            <p class="kaomoji-hero" aria-hidden="true">┬─┬ ︵ /(.□. \)</p>
+            <h2 class="card-title">Paused</h2>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary" id="btn-resume">Resume</button>
+              <button type="button" class="btn btn-secondary" id="btn-restart-paused">
+                Restart
+              </button>
+            </div>
+            <p class="control-hint">Press <kbd>P</kbd> or <kbd>Esc</kbd> to resume</p>
+          </div>
+        </div>
+
+        <!-- Game Over Overlay -->
+        <div class="overlay" id="overlay-gameover" hidden>
+          <div class="card card-gameover">
+            <p class="kaomoji-hero" aria-hidden="true">┬─┬ノ( º _ ºノ)</p>
+            <div class="gameover-heading">
+              <h2 class="card-title">Table Righted.</h2>
+              <span class="badge-mode" id="badge-gameover-mode">CLASSIC FLIP</span>
+              <span class="badge-new" id="badge-new-best" hidden>NEW BEST!</span>
+            </div>
+
+            <dl class="summary-grid">
+              <div class="summary-item">
+                <dt id="summary-score-label">Gates</dt>
+                <dd id="summary-score">0</dd>
+              </div>
+              <div class="summary-item">
+                <dt>Best</dt>
+                <dd id="summary-best">0</dd>
+              </div>
+              <div class="summary-item">
+                <dt id="summary-aux-label">Flips</dt>
+                <dd id="summary-chain">0</dd>
+              </div>
+              <div class="summary-item">
+                <dt>Distance</dt>
+                <dd id="summary-distance">0m</dd>
+              </div>
+            </dl>
+
+            <!-- Cryptographic Score Signing Panel -->
+            <div class="cert-box" id="cert-box" hidden>
+              <div class="cert-form-row" id="cert-form-row">
+                <input
+                  type="text"
+                  id="input-tag"
+                  class="tag-input"
+                  maxlength="8"
+                  placeholder="TAG (OPT)"
+                  aria-label="Optional arcade initials (up to 8 characters)"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-sign-score">
+                  Sign Score (Ed25519)
+                </button>
+              </div>
+
+              <div class="cert-signed" id="cert-signed" hidden>
+                <input
+                  type="text"
+                  id="cert-token-output"
+                  class="token-output"
+                  readonly
+                  aria-label="Signed score certificate token"
+                />
+                <div class="cert-actions">
+                  <button type="button" class="btn btn-secondary btn-xs" id="btn-copy-token">
+                    Copy Token
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-xs" id="btn-copy-link">
+                    Copy Verify Link
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-xs" id="btn-inspect-cert">
+                    Inspect
+                  </button>
+                </div>
+              </div>
+
+              <p class="cert-status" id="cert-status" role="status" aria-live="polite"></p>
+            </div>
+
+            <div class="btn-row gameover-actions">
+              <button type="button" class="btn btn-primary" id="btn-retry">Flip Again</button>
+              <button type="button" class="btn btn-secondary" id="btn-switch-mode-gameover">
+                Switch Mode
+              </button>
+            </div>
+            <p class="control-hint">
+              Press <kbd>Space</kbd> or <kbd>Enter</kbd> to launch immediately
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <p class="footer-controls">
+          <kbd>Space</kbd> / <kbd>↑</kbd> / <kbd>W</kbd> Flip &middot; <kbd>P</kbd> Pause &middot;
+          <kbd>M</kbd> Mute
+        </p>
+        <p class="footer-privacy" id="storage-note">
+          No accounts, no tracking. High scores stay in your browser's local storage.
+        </p>
+      </footer>
+    </main>
+
+    <!-- Verify Signed Score Modal -->
+    <div
+      class="modal-backdrop"
+      id="modal-verify"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="verify-modal-title"
+      hidden
+    >
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <h2 class="modal-title" id="verify-modal-title">Verify Signed Score</h2>
+            <p class="modal-subtitle" id="verify-key-meta">
+              Stateless Ed25519 verification · zero database
+            </p>
+          </div>
+          <button
+            type="button"
+            class="icon-btn"
+            id="btn-close-verify"
+            aria-label="Close verify dialog"
+            title="Close (Esc)"
+          >
+            ✕
+          </button>
+        </div>
+
+        <label class="field-label" for="verify-input">
+          Certificate token (<code>FT1.…</code>) or shareable <code>#verify=…</code> link
+        </label>
+        <textarea
+          id="verify-input"
+          class="verify-textarea"
+          rows="4"
+          placeholder="Paste FT1.eyJ2IjoxLCJtIjoi… or a full #verify= link"
+          spellcheck="false"
+        ></textarea>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-run-verify">
+            Verify Signature
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-load-my-cert" hidden>
+            My Best Cert
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-test-tamper" hidden>
+            Tamper 1 Byte
+          </button>
+        </div>
+
+        <div class="verify-result" id="verify-result" hidden aria-live="polite"></div>
+      </div>
+    </div>
+  </body>
+</html>
