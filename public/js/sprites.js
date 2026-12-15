@@ -174,8 +174,8 @@ function drawHiVizVest(ctx, x, topY, scale = 1) {
   ctx.translate(x, topY);
   ctx.scale(scale, scale);
 
-  // Neon safety-lime/yellow vest silhouette with V-neck
-  ctx.fillStyle = '#d8ff38';
+  // ANSI-style two-tone safety-yellow vest with safety-orange + reflective silver stripes
+  ctx.fillStyle = '#e2ff32';
   ctx.strokeStyle = '#2a3316';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -202,12 +202,19 @@ function drawHiVizVest(ctx, x, topY, scale = 1) {
   ctx.lineTo(0, 27);
   ctx.stroke();
 
-  // Reflective silver-white H-stripes (vertical shoulders + horizontal waist)
-  ctx.fillStyle = '#edf5ff';
-  ctx.fillRect(-8.5, 1.5, 3.2, 25);
-  ctx.fillRect(5.3, 1.5, 3.2, 25);
-  ctx.fillRect(-11, 14, 22, 3.2);
-  ctx.fillRect(-11, 21, 22, 3.2);
+  // Safety-orange contrasting backing stripes (vertical shoulders + horizontal waist)
+  ctx.fillStyle = '#ff681a';
+  ctx.fillRect(-9.5, 1.5, 5, 25);
+  ctx.fillRect(4.5, 1.5, 5, 25);
+  ctx.fillRect(-11, 13.5, 22, 4.6);
+  ctx.fillRect(-11, 20.5, 22, 4.6);
+
+  // Reflective silver-white center stripes inside the safety-orange trim
+  ctx.fillStyle = '#f2f7ff';
+  ctx.fillRect(-8.1, 1.5, 2.2, 25);
+  ctx.fillRect(5.9, 1.5, 2.2, 25);
+  ctx.fillRect(-11, 14.8, 22, 2);
+  ctx.fillRect(-11, 21.8, 22, 2);
 
   ctx.restore();
 }
@@ -344,8 +351,9 @@ export function drawBackground(ctx, scrollX, distanceMeters, time, view = null) 
 
   for (let mx = midOffset - midSpacing; mx < WORLD_WIDTH + midSpacing; mx += midSpacing) {
     const baseX = Math.round(mx);
-    const slot = ((posterIdx % 3) + 3) % 3;
-    const label = posters[slot];
+    const midIndex = posterIdx;
+    const label = posters[((midIndex % 3) + 3) % 3];
+    const easterSlot = ((midIndex % 7) + 7) % 7;
     posterIdx++;
 
     // Motivational poster on wall
@@ -379,9 +387,9 @@ export function drawBackground(ctx, scrollX, distanceMeters, time, view = null) 
         ctx.fillStyle = '#ff6b6b';
         ctx.fillRect(baseX + 85, ry + 4, 5, 5);
       }
-      if (slot === 1) {
+      if (easterSlot === 2) {
         drawHiVizVest(ctx, baseX + 144, FLOOR_Y - 146, 0.92);
-      } else if (slot === 2) {
+      } else if (easterSlot === 5) {
         drawSafetyCone(ctx, baseX + 170, FLOOR_Y, 0.95);
       }
     } else {
@@ -398,10 +406,10 @@ export function drawBackground(ctx, scrollX, distanceMeters, time, view = null) 
       ctx.fillRect(baseX + 109, FLOOR_Y - 74, 8, 10);
       ctx.fillStyle = 'rgba(255,255,255,0.22)';
       ctx.fillRect(baseX + 96, FLOOR_Y - 98, 34, 20);
-      // Subtle high-viz vest draped on cubicle corner or safety cone nearby
-      if (slot === 1) {
+      // Uncommon high-viz vest draped on cubicle corner or safety cone nearby
+      if (easterSlot === 2) {
         drawHiVizVest(ctx, baseX + 188, FLOOR_Y - 126, 1.0);
-      } else if (slot === 2) {
+      } else if (easterSlot === 5) {
         drawSafetyCone(ctx, baseX + 224, FLOOR_Y, 0.95);
       }
     }
@@ -452,9 +460,6 @@ export function drawBackground(ctx, scrollX, distanceMeters, time, view = null) 
 // Retro (╯°□°)╯︵ mascot that launches the table at the start of each run!
 export function drawFlipperMascot(ctx, x, y, launchProgress) {
   if (x < -120) return;
-
-  // Casual safety cone near the starting desk
-  drawSafetyCone(ctx, x - 44, y, 0.92);
 
   ctx.save();
   ctx.translate(x, y);
@@ -904,14 +909,14 @@ export function drawObstacle(ctx, obs, time, view = null) {
         ctx.fillStyle = 'rgba(255,255,255,0.25)';
         ctx.fillRect(x - capPad + 4, gapBottom + 3, w + capPad * 2 - 8, 4);
 
-        // Occasional high-viz vest draped on the cabinet side (below cap so gap edge stays crisp)
-        if (Math.round(gapBottom) % 3 === 1 && bodyH > 52) {
+        // Rare high-viz vest draped on the cabinet side (below cap so gap edge stays crisp)
+        if (Math.round(gapBottom) % 8 === 3 && bodyH > 52) {
           drawHiVizVest(ctx, x + 16, bodyY + 10, 0.92);
         }
       }
 
-      // Occasional safety cone standing at the base of the column
-      if (Math.round(gapBottom) % 3 === 0) {
+      // Rare safety cone standing at the base of the column
+      if (Math.round(gapBottom) % 7 === 0) {
         drawSafetyCone(ctx, x - 14, FLOOR_Y, 0.95);
       }
     }
@@ -952,8 +957,8 @@ export function drawObstacle(ctx, obs, time, view = null) {
       ctx.fillRect(x + w / 2 - 12, dy + drawerH - 13, 24, 4);
     }
 
-    // Stray manila folder or occasional safety cone perched on top
-    if (Math.round(h) % 3 === 0) {
+    // Stray manila folder or rare safety cone perched on top
+    if (Math.round(h) % 7 === 0) {
       drawSafetyCone(ctx, x + w / 2, y, 0.85);
     } else {
       ctx.fillStyle = '#f0c66c';
@@ -999,17 +1004,20 @@ export function drawObstacle(ctx, obs, time, view = null) {
     ctx.fill();
     ctx.stroke();
 
-    // Occasional high-viz safety vest draped over the chair backrest
-    if (Math.floor(obs.phase * 10) % 2 === 0) {
-      ctx.fillStyle = '#d8ff38';
+    // Rare two-tone safety-yellow + safety-orange vest draped over the chair backrest
+    if (Math.floor(obs.phase * 10) % 5 === 0) {
+      ctx.fillStyle = '#e2ff32';
       ctx.strokeStyle = '#2a3316';
       ctx.lineWidth = 2;
       roundRectPath(ctx, 6.5, -h + 5, 16, Math.min(28, h - 34), 4);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#edf5ff';
-      ctx.fillRect(8, -h + 13, 13, 3.5);
-      ctx.fillRect(8, -h + 21, 13, 3.5);
+      ctx.fillStyle = '#ff681a';
+      ctx.fillRect(8, -h + 12, 13, 4.5);
+      ctx.fillRect(8, -h + 20, 13, 4.5);
+      ctx.fillStyle = '#f2f7ff';
+      ctx.fillRect(8, -h + 13.3, 13, 1.9);
+      ctx.fillRect(8, -h + 21.3, 13, 1.9);
     }
 
     // Armrest
