@@ -381,7 +381,7 @@ export function drawBackground(ctx, scrollX, distanceMeters, time, view = null) 
         const ry = FLOOR_Y - 164 + row * 22;
         ctx.fillStyle = '#111829';
         ctx.fillRect(baseX + 70, ry, 66, 13);
-        const blink = Math.sin(time * 5 + row * 1.9 + baseX) > 0;
+        const blink = Math.sin(time * 5 + row * 1.9 + midIndex * 2.3) > 0;
         ctx.fillStyle = blink ? '#4ce8c4' : '#ffcf56';
         ctx.fillRect(baseX + 75, ry + 4, 5, 5);
         ctx.fillStyle = '#ff6b6b';
@@ -857,7 +857,8 @@ export function drawObstacle(ctx, obs, time, view = null) {
             // Drive bay slot + blinking LED
             ctx.fillStyle = '#3c4944';
             ctx.fillRect(x + 12, uy + 7, w - 34, 7);
-            ctx.fillStyle = Math.sin(time * 5 + row * 1.7 + x) > 0 ? '#4ce8c4' : '#ff9f1c';
+            const gatePhase = Math.round(gapBottom) * 0.13 + Math.round(gapTop) * 0.07;
+            ctx.fillStyle = Math.sin(time * 5 + row * 1.7 + gatePhase) > 0 ? '#4ce8c4' : '#ff9f1c';
             ctx.fillRect(x + w - 18, uy + 8, 5, 5);
           }
           row++;

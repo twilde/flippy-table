@@ -58,9 +58,17 @@ export function tamperTokenPayload(rawInput) {
   return parts.join('.');
 }
 
+function clearPublicKeyCache() {
+  publicKeyCache = null;
+  importedCryptoKey = null;
+}
+
 export async function fetchPublicKeyInfo(forceRefresh = false) {
   if (publicKeyCache && !forceRefresh) {
     return publicKeyCache;
+  }
+  if (forceRefresh) {
+    clearPublicKeyCache();
   }
   try {
     const res = await fetch('/api/public-key', {
@@ -68,18 +76,18 @@ export async function fetchPublicKeyInfo(forceRefresh = false) {
       headers: { Accept: 'application/json' },
     });
     if (!res.ok) {
-      publicKeyCache = { available: false };
-      return publicKeyCache;
+      clearPublicKeyCache();
+      return { available: false };
     }
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) {
-      publicKeyCache = { available: false };
-      return publicKeyCache;
+      clearPublicKeyCache();
+      return { available: false };
     }
     const data = await res.json();
     if (!data?.pub || !data?.kid) {
-      publicKeyCache = { available: false };
-      return publicKeyCache;
+      clearPublicKeyCache();
+      return { available: false };
     }
     publicKeyCache = {
       available: true,
@@ -91,8 +99,8 @@ export async function fetchPublicKeyInfo(forceRefresh = false) {
     importedCryptoKey = null;
     return publicKeyCache;
   } catch {
-    publicKeyCache = { available: false };
-    return publicKeyCache;
+    clearPublicKeyCache();
+    return { available: false };
   }
 }
 
