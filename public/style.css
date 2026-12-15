@@ -974,6 +974,28 @@ kbd {
   margin: 0;
 }
 
+.footer-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.footer-link {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  text-decoration: none;
+  border-bottom: 1px solid rgba(255, 207, 86, 0.35);
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.footer-link:hover {
+  color: var(--cyan);
+  border-color: var(--cyan);
+}
+
 /* 404 Page */
 .page-404 {
   min-height: 100vh;
