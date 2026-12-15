@@ -116,6 +116,102 @@ function roundRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+function drawSafetyCone(ctx, x, baseY, scale = 1) {
+  ctx.save();
+  ctx.translate(x, baseY);
+  ctx.scale(scale, scale);
+
+  // Subtle floor shadow
+  ctx.fillStyle = 'rgba(20, 14, 24, 0.2)';
+  ctx.beginPath();
+  ctx.ellipse(0, 1, 13, 3.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Dark rubber base
+  ctx.fillStyle = '#252630';
+  ctx.strokeStyle = '#15151c';
+  ctx.lineWidth = 2;
+  roundRectPath(ctx, -12, -4.5, 24, 4.5, 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Safety-orange cone body
+  ctx.fillStyle = '#ff681a';
+  ctx.strokeStyle = '#2b1810';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-9.5, -4);
+  ctx.lineTo(-2.6, -26);
+  ctx.lineTo(2.6, -26);
+  ctx.lineTo(9.5, -4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Reflective white/silver collar stripes
+  ctx.fillStyle = '#f4f8ff';
+  ctx.beginPath();
+  ctx.moveTo(-5.8, -16);
+  ctx.lineTo(-4.4, -20.5);
+  ctx.lineTo(4.4, -20.5);
+  ctx.lineTo(5.8, -16);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(-7.8, -9.5);
+  ctx.lineTo(-6.7, -13);
+  ctx.lineTo(6.7, -13);
+  ctx.lineTo(7.8, -9.5);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawHiVizVest(ctx, x, topY, scale = 1) {
+  ctx.save();
+  ctx.translate(x, topY);
+  ctx.scale(scale, scale);
+
+  // Neon safety-lime/yellow vest silhouette with V-neck
+  ctx.fillStyle = '#d8ff38';
+  ctx.strokeStyle = '#2a3316';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-11, 0);
+  ctx.lineTo(-5, 0);
+  ctx.lineTo(0, 8);
+  ctx.lineTo(5, 0);
+  ctx.lineTo(11, 0);
+  ctx.lineTo(14, 9);
+  ctx.lineTo(12, 11);
+  ctx.lineTo(12, 28);
+  ctx.lineTo(-12, 28);
+  ctx.lineTo(-12, 11);
+  ctx.lineTo(-14, 9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Center seam line
+  ctx.strokeStyle = 'rgba(42, 51, 22, 0.35)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(0, 8);
+  ctx.lineTo(0, 27);
+  ctx.stroke();
+
+  // Reflective silver-white H-stripes (vertical shoulders + horizontal waist)
+  ctx.fillStyle = '#edf5ff';
+  ctx.fillRect(-8.5, 1.5, 3.2, 25);
+  ctx.fillRect(5.3, 1.5, 3.2, 25);
+  ctx.fillRect(-11, 14, 22, 3.2);
+  ctx.fillRect(-11, 21, 22, 3.2);
+
+  ctx.restore();
+}
+
 export function drawBackground(ctx, scrollX, distanceMeters, time, view = null) {
   const palette = getZoneInfo(distanceMeters);
   const vLeft = view ? view.camX : 0;
@@ -248,7 +344,8 @@ export function drawBackground(ctx, scrollX, distanceMeters, time, view = null) 
 
   for (let mx = midOffset - midSpacing; mx < WORLD_WIDTH + midSpacing; mx += midSpacing) {
     const baseX = Math.round(mx);
-    const label = posters[((posterIdx % posters.length) + posters.length) % posters.length];
+    const slot = ((posterIdx % 3) + 3) % 3;
+    const label = posters[slot];
     posterIdx++;
 
     // Motivational poster on wall
@@ -282,6 +379,11 @@ export function drawBackground(ctx, scrollX, distanceMeters, time, view = null) 
         ctx.fillStyle = '#ff6b6b';
         ctx.fillRect(baseX + 85, ry + 4, 5, 5);
       }
+      if (slot === 1) {
+        drawHiVizVest(ctx, baseX + 144, FLOOR_Y - 146, 0.92);
+      } else if (slot === 2) {
+        drawSafetyCone(ctx, baseX + 170, FLOOR_Y, 0.95);
+      }
     } else {
       // Cubicle divider + desk silhouette
       ctx.fillStyle = palette.cubicle;
@@ -296,6 +398,12 @@ export function drawBackground(ctx, scrollX, distanceMeters, time, view = null) 
       ctx.fillRect(baseX + 109, FLOOR_Y - 74, 8, 10);
       ctx.fillStyle = 'rgba(255,255,255,0.22)';
       ctx.fillRect(baseX + 96, FLOOR_Y - 98, 34, 20);
+      // Subtle high-viz vest draped on cubicle corner or safety cone nearby
+      if (slot === 1) {
+        drawHiVizVest(ctx, baseX + 188, FLOOR_Y - 126, 1.0);
+      } else if (slot === 2) {
+        drawSafetyCone(ctx, baseX + 224, FLOOR_Y, 0.95);
+      }
     }
   }
 
@@ -344,6 +452,9 @@ export function drawBackground(ctx, scrollX, distanceMeters, time, view = null) 
 // Retro (╯°□°)╯︵ mascot that launches the table at the start of each run!
 export function drawFlipperMascot(ctx, x, y, launchProgress) {
   if (x < -120) return;
+
+  // Casual safety cone near the starting desk
+  drawSafetyCone(ctx, x - 44, y, 0.92);
 
   ctx.save();
   ctx.translate(x, y);
@@ -792,6 +903,16 @@ export function drawObstacle(ctx, obs, time, view = null) {
         ctx.stroke();
         ctx.fillStyle = 'rgba(255,255,255,0.25)';
         ctx.fillRect(x - capPad + 4, gapBottom + 3, w + capPad * 2 - 8, 4);
+
+        // Occasional high-viz vest draped on the cabinet side (below cap so gap edge stays crisp)
+        if (Math.round(gapBottom) % 3 === 1 && bodyH > 52) {
+          drawHiVizVest(ctx, x + 16, bodyY + 10, 0.92);
+        }
+      }
+
+      // Occasional safety cone standing at the base of the column
+      if (Math.round(gapBottom) % 3 === 0) {
+        drawSafetyCone(ctx, x - 14, FLOOR_Y, 0.95);
       }
     }
   } else if (obs.type === 'cabinet') {
@@ -831,12 +952,16 @@ export function drawObstacle(ctx, obs, time, view = null) {
       ctx.fillRect(x + w / 2 - 12, dy + drawerH - 13, 24, 4);
     }
 
-    // Stray manila folder & red binder perched on top
-    ctx.fillStyle = '#f0c66c';
-    ctx.strokeStyle = '#3c2e16';
-    ctx.lineWidth = 2;
-    ctx.fillRect(x + 6, y - 9, w - 14, 9);
-    ctx.strokeRect(x + 6, y - 9, w - 14, 9);
+    // Stray manila folder or occasional safety cone perched on top
+    if (Math.round(h) % 3 === 0) {
+      drawSafetyCone(ctx, x + w / 2, y, 0.85);
+    } else {
+      ctx.fillStyle = '#f0c66c';
+      ctx.strokeStyle = '#3c2e16';
+      ctx.lineWidth = 2;
+      ctx.fillRect(x + 6, y - 9, w - 14, 9);
+      ctx.strokeRect(x + 6, y - 9, w - 14, 9);
+    }
   } else if (obs.type === 'chair') {
     const { x, y, w, h } = obs;
     const wobble = Math.sin(time * 9 + obs.phase) * 0.05;
@@ -873,6 +998,19 @@ export function drawObstacle(ctx, obs, time, view = null) {
     roundRectPath(ctx, 8, -h + 4, 13, h - 30, 6);
     ctx.fill();
     ctx.stroke();
+
+    // Occasional high-viz safety vest draped over the chair backrest
+    if (Math.floor(obs.phase * 10) % 2 === 0) {
+      ctx.fillStyle = '#d8ff38';
+      ctx.strokeStyle = '#2a3316';
+      ctx.lineWidth = 2;
+      roundRectPath(ctx, 6.5, -h + 5, 16, Math.min(28, h - 34), 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#edf5ff';
+      ctx.fillRect(8, -h + 13, 13, 3.5);
+      ctx.fillRect(8, -h + 21, 13, 3.5);
+    }
 
     // Armrest
     ctx.strokeStyle = '#242430';
