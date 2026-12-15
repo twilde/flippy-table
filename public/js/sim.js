@@ -109,6 +109,7 @@ export class FlippySim {
     this.isHolding = false;
     this.holdTimer = 0;
     this.lastPressTick = -1;
+    this.lastChaosFlipTick = -1;
 
     this.scrollX = 0;
     this.distance = 0;
@@ -172,11 +173,11 @@ export class FlippySim {
       if (this.ticks === this.lastPressTick) {
         return;
       }
+      this.lastPressTick = this.ticks;
       const isOpening = !this.started;
       this.started = true;
       if (this.mode === 'classic') {
         // Pure one-tap flipping: holding does NOT auto-repeat
-        this.lastPressTick = this.ticks;
         this.isHolding = false;
         if (isOpening) {
           this.mascotLaunch = 0.1;
@@ -184,13 +185,12 @@ export class FlippySim {
         this.executeClassicFlip(isOpening);
       } else {
         this.isHolding = true;
-        if (!isOpening && this.lastPressTick >= 0 && this.ticks - this.lastPressTick < CHAOS_MIN_FLIP_TICKS) {
+        if (!isOpening && this.lastChaosFlipTick >= 0 && this.ticks - this.lastChaosFlipTick < CHAOS_MIN_FLIP_TICKS) {
           if (this.holdTimer <= 0) {
             this.holdTimer = CHAOS_HOLD_INTERVAL;
           }
           return;
         }
-        this.lastPressTick = this.ticks;
         this.holdTimer = isOpening ? CHAOS_HOLD_INTERVAL + 0.04 : CHAOS_HOLD_INTERVAL;
         if (isOpening) {
           this.mascotLaunch = 0.1;
@@ -239,6 +239,7 @@ export class FlippySim {
   }
 
   executeChaosFlip(isOpening) {
+    this.lastChaosFlipTick = this.ticks;
     const t = this.table;
     t.onFloor = false;
     t.chain = Math.min(MAX_CHAIN, t.chain + 1);

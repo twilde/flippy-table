@@ -282,6 +282,23 @@ for (let t = 0; t < 3; t++) {
 assert.equal(rapidTapSim.flipsCount, 1, 'Chaos 4-tick cooldown must suppress rapid sub-cooldown taps');
 assert.equal(rapidTapSim.score, singleFlipSim.score, 'Suppressed sub-cooldown taps must not inflate Chaos score');
 
+const holdThenTapSim = new FlippySim(chaosSeed, null, 'chaos');
+holdThenTapSim.applyInput(1);
+while (!holdThenTapSim.crashed && holdThenTapSim.flipsCount < 2 && holdThenTapSim.ticks < 30) {
+  holdThenTapSim.step();
+}
+assert.equal(holdThenTapSim.flipsCount, 2, 'Chaos hold auto-repeat should trigger a second flip within 30 ticks');
+holdThenTapSim.applyInput(0);
+for (let offset = 0; offset < 4; offset++) {
+  holdThenTapSim.applyInput(1);
+  holdThenTapSim.applyInput(0);
+  holdThenTapSim.step();
+}
+assert.equal(holdThenTapSim.flipsCount, 2, 'Manual tap within 4 ticks of hold auto-repeat must be suppressed');
+holdThenTapSim.applyInput(1);
+holdThenTapSim.applyInput(0);
+assert.equal(holdThenTapSim.flipsCount, 3, 'Manual tap after 4-tick cooldown should be allowed');
+
 console.log('ALL DUAL-MODE CRYPTO & REPLAY TESTS PASSED:', {
   kid: pubRes.data.kid,
   classicGates: classicSummary.score,
