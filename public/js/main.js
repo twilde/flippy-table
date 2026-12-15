@@ -62,6 +62,7 @@ const MODE_META = {
 
 const canvas = document.getElementById('game-canvas');
 const stageWrap = document.getElementById('stage-wrap');
+const shell = document.querySelector('.shell');
 
 const hudScoreLabel = document.getElementById('hud-score-label');
 const hudScore = document.getElementById('hud-score');
@@ -138,6 +139,10 @@ let prefetchedChallenge = null;
 let prefetchInFlight = false;
 let latestSignedToken = '';
 let lastVerifiedToken = '';
+let verifySeq = 0;
+let signSeq = 0;
+let lastFocusedBeforeModal = null;
+const copyResetTimers = new WeakMap();
 
 async function prefetchNextChallenge() {
   if (prefetchInFlight) return;
@@ -228,6 +233,7 @@ function setCertStatus(message, tone = '') {
 }
 
 function resetCertPanel(summary) {
+  signSeq++;
   latestSignedToken = '';
   certTokenOutput.value = '';
   certSigned.hidden = true;
@@ -253,18 +259,73 @@ function resetCertPanel(summary) {
   }
 }
 
-async function copyText(text, button, label) {
+function flashButtonLabel(button, label) {
+  if (!button.dataset.defaultLabel) {
+    button.dataset.defaultLabel = button.textContent;
+  }
+  const prevTimer = copyResetTimers.get(button);
+  if (prevTimer) {
+    clearTimeout(prevTimer);
+  }
+  button.textContent = label;
+  const timer = setTimeout(() => {
+    button.textContent = button.dataset.defaultLabel;
+    copyResetTimers.delete(button);
+  }, 1500);
+  copyResetTimers.set(button, timer);
+}
+
+function legacyCopyText(text) {
+  const helper = document.createElement('textarea');
+  helper.className = 'sr-only';
+  helper.setAttribute('readonly', '');
+  helper.value = text;
+  document.body.appendChild(helper);
+  helper.select();
+  helper.setSelectionRange(0, text.length);
+  let copied = false;
   try {
-    await navigator.clipboard.writeText(text);
-    const original = button.textContent;
-    button.textContent = label;
-    setTimeout(() => {
-      button.textContent = original;
-    }, 1500);
+    copied = Boolean(document.execCommand?.('copy'));
   } catch {
+    copied = false;
+  }
+  helper.remove();
+  return copied;
+}
+
+async function copyText(text, button, label) {
+  let copied = false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    }
+  } catch {
+    copied = false;
+  }
+
+  if (copied) {
+    flashButtonLabel(button, label);
+    return;
+  }
+
+  if (text === latestSignedToken || text === certTokenOutput.value) {
+    certTokenOutput.value = text;
     certTokenOutput.focus();
     certTokenOutput.select();
+    setCertStatus('Token selected — press Ctrl/Cmd+C to copy.', 'is-warn');
+    return;
   }
+
+  if (legacyCopyText(text)) {
+    flashButtonLabel(button, label);
+    return;
+  }
+
+  certTokenOutput.value = text;
+  certTokenOutput.focus();
+  certTokenOutput.select();
+  setCertStatus('Verify link selected — press Ctrl/Cmd+C to copy.', 'is-warn');
 }
 
 function formatTimestamp(tsSec) {
@@ -375,20 +436,39 @@ function renderVerifyResult(res) {
 }
 
 async function runVerification(tokenText) {
+  const seq = ++verifySeq;
   const res = await verifyScoreCertificate(tokenText);
+  if (seq !== verifySeq) return;
   renderVerifyResult(res);
 }
 
+function getModalFocusableElements() {
+  const candidates = modalVerify.querySelectorAll(
+    'button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  );
+  return Array.from(candidates).filter(
+    (el) => !el.hidden && !el.closest('[hidden]') && el.offsetParent !== null
+  );
+}
+
 function openVerifyModal(prefillToken = '') {
+  if (modalVerify.hidden) {
+    lastFocusedBeforeModal =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
   if (game.state === 'playing') {
     game.togglePause();
   }
   modalVerify.hidden = false;
+  if (shell) {
+    shell.inert = true;
+  }
   syncMyBestCertButton();
 
   if (prefillToken) {
     verifyInput.value = prefillToken;
     runVerification(prefillToken);
+    btnCloseVerify.focus();
   } else {
     verifyInput.focus();
   }
@@ -396,9 +476,16 @@ function openVerifyModal(prefillToken = '') {
 
 function closeVerifyModal() {
   modalVerify.hidden = true;
+  if (shell) {
+    shell.inert = false;
+  }
   if (window.location.hash.startsWith('#verify=')) {
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
   }
+  if (lastFocusedBeforeModal && lastFocusedBeforeModal.isConnected) {
+    lastFocusedBeforeModal.focus();
+  }
+  lastFocusedBeforeModal = null;
 }
 
 function isVerifyModalOpen() {
@@ -610,6 +697,10 @@ btnSignScore.addEventListener('click', async (e) => {
     return;
   }
 
+  const seq = ++signSeq;
+  const expectedToken = bundle.runToken;
+  const expectedMode = bundle.mode;
+
   btnSignScore.disabled = true;
   btnSignScore.textContent = 'Replaying & signing…';
   setCertStatus('Running deterministic physics replay on Worker…');
@@ -621,6 +712,14 @@ btnSignScore.addEventListener('click', async (e) => {
     ...bundle,
     tag,
   });
+
+  if (
+    seq !== signSeq ||
+    game.state !== 'gameover' ||
+    game.getReplayBundle()?.runToken !== expectedToken
+  ) {
+    return;
+  }
 
   if (!result.ok) {
     btnSignScore.disabled = false;
@@ -634,8 +733,9 @@ btnSignScore.addEventListener('click', async (e) => {
   certFormRow.hidden = true;
   certSigned.hidden = false;
 
-  if (result.payload.sc >= game.highScore) {
-    saveBestCertificate(bundle.mode, result.token);
+  const currentBest = expectedMode === activeMode ? game.highScore : loadHighScore(expectedMode);
+  if (result.payload.sc >= currentBest) {
+    saveBestCertificate(expectedMode, result.token);
     syncMyBestCertButton();
   }
 
@@ -715,6 +815,7 @@ let activePointerId = null;
 
 stageWrap.addEventListener('pointerdown', (e) => {
   if (isVerifyModalOpen()) return;
+  if (game.state !== 'playing' && e.target.closest('.overlay .card')) return;
   if (e.target.closest('button, a, input, textarea, .cert-box')) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
 
@@ -748,6 +849,25 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') {
       e.preventDefault();
       closeVerifyModal();
+      return;
+    }
+    if (e.key === 'Tab') {
+      const focusable = getModalFocusableElements();
+      if (focusable.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first || !modalVerify.contains(document.activeElement)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (document.activeElement === last || !modalVerify.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+      }
     }
     return;
   }
@@ -761,7 +881,7 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (FLIP_KEYS.has(e.code)) {
-    if (game.state === 'playing' || !e.target.closest('button')) {
+    if (game.state === 'playing' || !e.target.closest('button, a, summary')) {
       e.preventDefault();
       if (!flipKeyDown) {
         flipKeyDown = true;
@@ -771,7 +891,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (e.code === 'Enter' && (game.state === 'ready' || game.state === 'gameover')) {
+  if (
+    e.code === 'Enter' &&
+    (game.state === 'ready' || game.state === 'gameover') &&
+    !e.target.closest('button, a, summary')
+  ) {
     e.preventDefault();
     game.pressFlip();
     game.releaseFlip();
@@ -811,7 +935,12 @@ window.addEventListener('blur', () => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && game.state === 'playing') {
-    game.togglePause();
+  if (document.hidden) {
+    flipKeyDown = false;
+    activePointerId = null;
+    game.releaseFlip();
+    if (game.state === 'playing') {
+      game.togglePause();
+    }
   }
 });

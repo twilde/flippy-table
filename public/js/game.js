@@ -241,7 +241,15 @@ export class FlippyTableGame {
   togglePause() {
     if (this.state === 'playing') {
       // Ensure holding stops cleanly in the deterministic tape when pausing
-      if (this.sim.isHolding) {
+      let effectiveHold = this.sim.isHolding;
+      for (const action of this.pendingInputs) {
+        if (action === 1) {
+          effectiveHold = this.mode === 'chaos';
+        } else if (action === 0) {
+          effectiveHold = false;
+        }
+      }
+      if (effectiveHold) {
         this.pendingInputs.push(0);
       }
       this.state = 'paused';
@@ -289,21 +297,31 @@ export class FlippyTableGame {
     });
   }
 
-  stepSimulationOnce() {
-    if (this.sim.crashed) return;
-    const currentTick = this.sim.ticks;
-    while (this.pendingInputs.length > 0) {
-      const action = this.pendingInputs.shift();
-      this.inputLog.push([currentTick, action]);
-      this.sim.applyInput(action);
-    }
-    this.sim.step();
-
+  syncHighScore() {
     const currentIntScore = Math.floor(this.sim.score);
     if (currentIntScore > this.highScore) {
       this.highScore = currentIntScore;
       this.isNewBest = true;
     }
+  }
+
+  stepSimulationOnce() {
+    if (this.sim.crashed) return;
+    const currentTick = this.sim.ticks;
+    let pressedThisTick = false;
+    while (this.pendingInputs.length > 0) {
+      const action = this.pendingInputs.shift();
+      if (action === 1) {
+        if (pressedThisTick || currentTick === this.sim.lastPressTick) {
+          continue;
+        }
+        pressedThisTick = true;
+      }
+      this.inputLog.push([currentTick, action]);
+      this.sim.applyInput(action);
+    }
+    this.sim.step();
+    this.syncHighScore();
   }
 
   onSimCrash(x, y) {
@@ -320,10 +338,7 @@ export class FlippyTableGame {
     this.spawnCrashSplinters(x, y);
     this.spawnFireIgnitionBurst(x, y);
 
-    const finalScore = Math.floor(this.sim.score);
-    if (finalScore >= this.highScore && finalScore > 0) {
-      this.highScore = finalScore;
-    }
+    this.syncHighScore();
 
     this.lastSummary = this.getSummary();
     this.emitHud();

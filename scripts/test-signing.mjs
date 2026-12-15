@@ -123,16 +123,36 @@ assert.equal(chaosSign.data.payload.sc, chaosSummary.score);
 assert.equal(chaosSign.data.payload.tag, 'FLIP');
 
 // 5. Verify wall-clock anti-fast-forward rejection (6+ second run on a 0s-old token must fail)
-const freshTokenForChaos = await mintAgedRunToken(chaosSeed, 0);
-if (chaosSummary.ticks > 260) {
-  const tooFastRes = await callWorker('/api/score/sign', 'POST', {
-    mode: 'chaos',
-    runToken: freshTokenForChaos,
-    inputLog: chaosLog,
-    endTick: chaosSummary.ticks,
-  });
-  assert.equal(tooFastRes.status, 400, 'Run faster than wall-clock time should be rejected');
+const longClassicSim = new FlippySim(classicSeed, null, 'classic');
+const longClassicLog = [];
+for (let tick = 0; tick < 800 && !longClassicSim.crashed; tick++) {
+  if (tick === 0) {
+    longClassicLog.push([0, 1], [0, 0]);
+    longClassicSim.applyInput(1);
+    longClassicSim.applyInput(0);
+  } else if (longClassicSim.gatesCleared < 4) {
+    const upcoming = longClassicSim.obstacles.find((g) => g.x + g.w > longClassicSim.table.x - 10);
+    const targetY = upcoming ? (upcoming.gapTop + upcoming.gapBottom) / 2 + 12 : 255;
+    if (longClassicSim.table.y > targetY && longClassicSim.table.vy > -40) {
+      longClassicLog.push([tick, 1], [tick, 0]);
+      longClassicSim.applyInput(1);
+      longClassicSim.applyInput(0);
+    }
+  }
+  longClassicSim.step();
 }
+assert.ok(longClassicSim.crashed, 'Long classic run should end in collision');
+const longClassicSummary = longClassicSim.getSummary();
+assert.ok(longClassicSummary.ticks > 300, `Expected > 300 ticks for fast-forward test, got ${longClassicSummary.ticks}`);
+
+const freshTokenForClassic = await mintAgedRunToken(classicSeed, 0);
+const tooFastRes = await callWorker('/api/score/sign', 'POST', {
+  mode: 'classic',
+  runToken: freshTokenForClassic,
+  inputLog: longClassicLog,
+  endTick: longClassicSummary.ticks,
+});
+assert.equal(tooFastRes.status, 400, 'Run faster than wall-clock time should be rejected');
 
 // 6. Verify valid token & 1-byte tamper rejection
 const verifyOk = await callWorker('/api/score/verify', 'POST', { token: classicSign.data.token });
@@ -143,6 +163,124 @@ const parts = classicSign.data.token.split('.');
 parts[1] = parts[1].slice(0, 5) + (parts[1][5] === 'A' ? 'B' : 'A') + parts[1].slice(6);
 const verifyBad = await callWorker('/api/score/verify', 'POST', { token: parts.join('.') });
 assert.equal(verifyBad.data.valid, false);
+
+// 7. Enforce Content-Type: application/json (415) on JSON POST endpoints
+for (const path of ['/api/score/sign', '/api/score/verify']) {
+  const plainReq = new Request(`https://flippy.example${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ token: classicSign.data.token }),
+  });
+  const plainRes = await worker.fetch(plainReq, env);
+  assert.equal(plainRes.status, 415, `${path} should reject text/plain with 415`);
+
+  const noTypeReq = new Request(`https://flippy.example${path}`, {
+    method: 'POST',
+    body: new Uint8Array([123, 125]),
+  });
+  const noTypeRes = await worker.fetch(noTypeReq, env);
+  assert.equal(noTypeRes.status, 415, `${path} should reject missing Content-Type with 415`);
+}
+
+// 8. Enforce streaming raw-byte body limit (413) without Content-Length, including multi-byte UTF-8
+async function callStreamedWorker(path, chunks) {
+  const stream = new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) {
+        controller.enqueue(chunk);
+      }
+      controller.close();
+    },
+  });
+  const req = new Request(`https://flippy.example${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: stream,
+    duplex: 'half',
+  });
+  const res = await worker.fetch(req, env);
+  return { status: res.status, data: await res.json() };
+}
+
+const enc = new TextEncoder();
+const oversizedAsciiRes = await callStreamedWorker('/api/score/sign', [
+  enc.encode('{"tag":"'),
+  new Uint8Array(270000).fill(0x41),
+  enc.encode('"}'),
+]);
+assert.equal(oversizedAsciiRes.status, 413, 'Streamed oversized ASCII body without Content-Length must return 413');
+
+// 100,000 '€' chars => 100,000 UTF-16 code units (< 262,144) but 300,000 UTF-8 bytes (> 262,144)
+const utf8Payload = enc.encode(JSON.stringify({ token: '€'.repeat(100000) }));
+assert.ok(utf8Payload.byteLength > 262144);
+const oversizedUtf8Res = await callStreamedWorker('/api/score/verify', [
+  utf8Payload.subarray(0, 150000),
+  utf8Payload.subarray(150000),
+]);
+assert.equal(oversizedUtf8Res.status, 413, 'Streamed oversized multi-byte UTF-8 body must return 413');
+
+// 9. Reject malformed field types & non-object JSON payloads with 400
+const invalidSignPayloads = [
+  [],
+  'string-body',
+  { mode: 123, runToken: classicToken, inputLog: classicLog, endTick: classicSummary.ticks },
+  { mode: { bad: true }, runToken: classicToken, inputLog: classicLog, endTick: classicSummary.ticks },
+  { mode: 'classic', runToken: 12345, inputLog: classicLog, endTick: classicSummary.ticks },
+  { mode: 'classic', runToken: '', inputLog: classicLog, endTick: classicSummary.ticks },
+  { mode: 'classic', runToken: classicToken, inputLog: classicLog, endTick: '10' },
+  { mode: 'classic', runToken: classicToken, inputLog: classicLog, endTick: 0 },
+  { mode: 'classic', runToken: classicToken, inputLog: classicLog, endTick: 108001 },
+  { mode: 'classic', runToken: classicToken, inputLog: 'not-an-array', endTick: classicSummary.ticks },
+  { mode: 'classic', runToken: classicToken, inputLog: [], endTick: classicSummary.ticks },
+];
+for (const badBody of invalidSignPayloads) {
+  const badRes = await callWorker('/api/score/sign', 'POST', badBody);
+  assert.equal(badRes.status, 400, `Expected 400 for malformed sign body: ${JSON.stringify(badBody)}`);
+}
+for (const badVerifyBody of [[], 'string-body', 42]) {
+  const badRes = await callWorker('/api/score/verify', 'POST', badVerifyBody);
+  assert.equal(badRes.status, 400, `Expected 400 for non-object verify body: ${JSON.stringify(badVerifyBody)}`);
+}
+
+// 10. Reject same-tick action === 1 spam and enforce Chaos 4-tick flip cooldown
+for (const spamLog of [
+  [
+    [0, 1],
+    [0, 1],
+    ...chaosLog.slice(2),
+  ],
+  [
+    [0, 1],
+    [0, 0],
+    [0, 1],
+    ...chaosLog.slice(2),
+  ],
+]) {
+  const replaySpam = replayRun(chaosSeed, spamLog, chaosSummary.ticks, 'chaos');
+  assert.equal(replaySpam.ok, false, 'replayRun must reject same-tick action === 1 spam');
+
+  const signSpam = await callWorker('/api/score/sign', 'POST', {
+    mode: 'chaos',
+    runToken: chaosToken,
+    inputLog: spamLog,
+    endTick: chaosSummary.ticks,
+  });
+  assert.equal(signSpam.status, 400, '/api/score/sign must reject same-tick action === 1 spam');
+}
+
+const singleFlipSim = new FlippySim(chaosSeed, null, 'chaos');
+singleFlipSim.applyInput(1);
+singleFlipSim.applyInput(0);
+for (let t = 0; t < 3; t++) singleFlipSim.step();
+
+const rapidTapSim = new FlippySim(chaosSeed, null, 'chaos');
+for (let t = 0; t < 3; t++) {
+  rapidTapSim.applyInput(1);
+  rapidTapSim.applyInput(0);
+  rapidTapSim.step();
+}
+assert.equal(rapidTapSim.flipsCount, 1, 'Chaos 4-tick cooldown must suppress rapid sub-cooldown taps');
+assert.equal(rapidTapSim.score, singleFlipSim.score, 'Suppressed sub-cooldown taps must not inflate Chaos score');
 
 console.log('ALL DUAL-MODE CRYPTO & REPLAY TESTS PASSED:', {
   kid: pubRes.data.kid,

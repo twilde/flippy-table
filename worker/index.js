@@ -1,4 +1,10 @@
-import { replayRun, FIXED_DT, VALID_MODES } from '../public/js/sim.js';
+import {
+  replayRun,
+  FIXED_DT,
+  VALID_MODES,
+  MAX_REPLAY_EVENTS,
+  MAX_REPLAY_TICKS,
+} from '../public/js/sim.js';
 import {
   RUN_PREFIX,
   RUN_DOMAIN,
@@ -25,17 +31,55 @@ function jsonResponse(body, status = 200, extraHeaders = {}) {
   });
 }
 
+const jsonDecoder = new TextDecoder();
+
 async function readJsonBody(request) {
+  const mediaType = (request.headers.get('content-type') || '')
+    .toLowerCase()
+    .split(';')[0]
+    .trim();
+  if (mediaType !== 'application/json') {
+    return { error: 'Content-Type must be application/json.', status: 415 };
+  }
+
   const contentLength = Number.parseInt(request.headers.get('content-length') || '0', 10);
   if (contentLength > MAX_BODY_BYTES) {
     return { error: 'Request body too large.', status: 413 };
   }
-  const text = await request.text();
-  if (text.length > MAX_BODY_BYTES) {
-    return { error: 'Request body too large.', status: 413 };
+
+  if (!request.body) {
+    return { error: 'Invalid JSON request body.', status: 400 };
   }
+
+  const reader = request.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+
   try {
-    return { data: JSON.parse(text) };
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_BODY_BYTES) {
+        await reader.cancel().catch(() => {});
+        return { error: 'Request body too large.', status: 413 };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { error: 'Invalid JSON request body.', status: 400 };
+  }
+
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  try {
+    return { data: JSON.parse(jsonDecoder.decode(merged)) };
   } catch {
     return { error: 'Invalid JSON request body.', status: 400 };
   }
@@ -105,10 +149,23 @@ export default {
         return jsonResponse({ error: parsed.error }, parsed.status);
       }
 
-      const { runToken, inputLog, endTick, tag, mode: rawMode } = parsed.data || {};
+      if (!parsed.data || typeof parsed.data !== 'object' || Array.isArray(parsed.data)) {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+
+      const { runToken, inputLog, endTick, tag, mode: rawMode } = parsed.data;
       const mode = rawMode === undefined ? 'classic' : rawMode;
-      if (!VALID_MODES.includes(mode)) {
-        return jsonResponse({ error: `Unsupported game mode "${mode}".` }, 400);
+      if (typeof mode !== 'string' || !VALID_MODES.includes(mode)) {
+        return jsonResponse({ error: 'Unsupported game mode.' }, 400);
+      }
+      if (typeof runToken !== 'string' || runToken.length === 0) {
+        return jsonResponse({ error: 'Missing or invalid run challenge.' }, 400);
+      }
+      if (!Number.isInteger(endTick) || endTick < 1 || endTick > MAX_REPLAY_TICKS) {
+        return jsonResponse({ error: 'Invalid run tick count.' }, 400);
+      }
+      if (!Array.isArray(inputLog) || inputLog.length === 0 || inputLog.length > MAX_REPLAY_EVENTS) {
+        return jsonResponse({ error: 'Invalid input replay log.' }, 400);
       }
 
       const keys = await loadSigningKeys(env);
@@ -195,7 +252,11 @@ export default {
         return jsonResponse({ error: parsed.error }, parsed.status);
       }
 
-      const { token } = parsed.data || {};
+      if (!parsed.data || typeof parsed.data !== 'object' || Array.isArray(parsed.data)) {
+        return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
+      }
+
+      const { token } = parsed.data;
       const keys = await loadSigningKeys(env);
       const result = await verifyToken(keys.publicKey, SCORE_PREFIX, SCORE_DOMAIN, token);
       if (!result.ok) {

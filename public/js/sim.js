@@ -29,6 +29,7 @@ const CHAOS_BASE_SPEED = 320;
 const CHAOS_MAX_SPEED = 690;
 const CHAOS_TABLE_TARGET_X = 216;
 const CHAOS_HOLD_INTERVAL = 0.21;
+const CHAOS_MIN_FLIP_TICKS = 4;
 const MISSILE_TRACK_EASE = 0.058333333333333334; // 3.5 * FIXED_DT
 export const MAX_CHAIN = 12;
 
@@ -107,6 +108,7 @@ export class FlippySim {
 
     this.isHolding = false;
     this.holdTimer = 0;
+    this.lastPressTick = -1;
 
     this.scrollX = 0;
     this.distance = 0;
@@ -167,10 +169,14 @@ export class FlippySim {
   applyInput(action) {
     if (this.crashed) return;
     if (action === 1) {
+      if (this.ticks === this.lastPressTick) {
+        return;
+      }
       const isOpening = !this.started;
       this.started = true;
       if (this.mode === 'classic') {
         // Pure one-tap flipping: holding does NOT auto-repeat
+        this.lastPressTick = this.ticks;
         this.isHolding = false;
         if (isOpening) {
           this.mascotLaunch = 0.1;
@@ -178,6 +184,13 @@ export class FlippySim {
         this.executeClassicFlip(isOpening);
       } else {
         this.isHolding = true;
+        if (!isOpening && this.lastPressTick >= 0 && this.ticks - this.lastPressTick < CHAOS_MIN_FLIP_TICKS) {
+          if (this.holdTimer <= 0) {
+            this.holdTimer = CHAOS_HOLD_INTERVAL;
+          }
+          return;
+        }
+        this.lastPressTick = this.ticks;
         this.holdTimer = isOpening ? CHAOS_HOLD_INTERVAL + 0.04 : CHAOS_HOLD_INTERVAL;
         if (isOpening) {
           this.mascotLaunch = 0.1;
@@ -853,6 +866,7 @@ export function replayRun(seed, inputLog, endTick, mode = 'classic') {
   }
 
   let prevTick = 0;
+  let lastPressTick = -1;
   for (let i = 0; i < inputLog.length; i++) {
     const entry = inputLog[i];
     if (!Array.isArray(entry) || entry.length !== 2) {
@@ -864,6 +878,12 @@ export function replayRun(seed, inputLog, endTick, mode = 'classic') {
     }
     if (action !== 0 && action !== 1) {
       return { ok: false, error: 'Unknown replay action.' };
+    }
+    if (action === 1) {
+      if (tick === lastPressTick) {
+        return { ok: false, error: 'Multiple flip inputs on the same tick.' };
+      }
+      lastPressTick = tick;
     }
     prevTick = tick;
   }
