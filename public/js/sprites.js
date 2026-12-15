@@ -116,15 +116,27 @@ function roundRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-export function drawBackground(ctx, scrollX, distanceMeters, time) {
+export function drawBackground(ctx, scrollX, distanceMeters, time, view = null) {
   const palette = getZoneInfo(distanceMeters);
+  const vLeft = view ? view.camX : 0;
+  const vTop = view ? view.camY : 0;
+  const vWidth = view ? view.viewW : WORLD_WIDTH;
+  const vHeight = view ? view.viewH : WORLD_HEIGHT;
+  const vRight = vLeft + vWidth;
+  const vBottom = vTop + vHeight;
+
+  // Extended ceiling area above CEILING_Y (visible on tall portrait screens)
+  if (vTop < 0) {
+    ctx.fillStyle = palette.ceiling;
+    ctx.fillRect(vLeft - 40, vTop - 40, vWidth + 80, -vTop + 44);
+  }
 
   // Wall gradient
   const wallGrad = ctx.createLinearGradient(0, CEILING_Y, 0, FLOOR_Y);
   wallGrad.addColorStop(0, palette.wallTop);
   wallGrad.addColorStop(1, palette.wallBottom);
   ctx.fillStyle = wallGrad;
-  ctx.fillRect(0, CEILING_Y, WORLD_WIDTH, FLOOR_Y - CEILING_Y);
+  ctx.fillRect(vLeft - 40, CEILING_Y, vWidth + 80, FLOOR_Y - CEILING_Y);
 
   // Subtle horizontal altitude guide lines on the wall
   ctx.save();
@@ -133,8 +145,8 @@ export function drawBackground(ctx, scrollX, distanceMeters, time) {
   ctx.setLineDash([6, 10]);
   for (let y = FLOOR_Y - 90; y > CEILING_Y + 40; y -= 90) {
     ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(WORLD_WIDTH, y);
+    ctx.moveTo(vLeft - 20, y);
+    ctx.lineTo(vRight + 20, y);
     ctx.stroke();
   }
   ctx.restore();
@@ -142,7 +154,8 @@ export function drawBackground(ctx, scrollX, distanceMeters, time) {
   // Parallax office windows (slow layer)
   const winSpacing = 340;
   const winOffset = -((scrollX * 0.16) % winSpacing);
-  for (let wx = winOffset - winSpacing; wx < WORLD_WIDTH + winSpacing; wx += winSpacing) {
+  const winStart = Math.floor((vLeft - winSpacing - winOffset) / winSpacing) * winSpacing + winOffset;
+  for (let wx = winStart; wx < vRight + winSpacing; wx += winSpacing) {
     const winX = Math.round(wx + 50);
     const winY = 86;
     const winW = 210;
@@ -288,25 +301,26 @@ export function drawBackground(ctx, scrollX, distanceMeters, time) {
 
   // Ceiling bar
   ctx.fillStyle = palette.ceiling;
-  ctx.fillRect(0, 0, WORLD_WIDTH, CEILING_Y);
+  ctx.fillRect(vLeft - 40, 0, vWidth + 80, CEILING_Y);
   ctx.fillStyle = palette.accent;
-  ctx.fillRect(0, CEILING_Y - 4, WORLD_WIDTH, 4);
+  ctx.fillRect(vLeft - 40, CEILING_Y - 4, vWidth + 80, 4);
 
   // Subtle ceiling vents
   const ventSpacing = 220;
   const ventOffset = -((scrollX * 0.75) % ventSpacing);
   ctx.fillStyle = 'rgba(255,255,255,0.12)';
-  for (let vx = ventOffset; vx < WORLD_WIDTH + ventSpacing; vx += ventSpacing) {
+  for (let vx = ventOffset - ventSpacing; vx < vRight + ventSpacing; vx += ventSpacing) {
     ctx.fillRect(Math.round(vx), 12, 44, 12);
   }
 
-  // Floor surface
+  // Floor surface (extends smoothly downward on tall portrait viewports)
+  const floorBottom = Math.max(WORLD_HEIGHT, vBottom + 40);
   ctx.fillStyle = palette.floorTop;
-  ctx.fillRect(0, FLOOR_Y, WORLD_WIDTH, WORLD_HEIGHT - FLOOR_Y);
+  ctx.fillRect(vLeft - 40, FLOOR_Y, vWidth + 80, floorBottom - FLOOR_Y);
 
   // Baseboard trim
   ctx.fillStyle = palette.ceiling;
-  ctx.fillRect(0, FLOOR_Y - 6, WORLD_WIDTH, 7);
+  ctx.fillRect(vLeft - 40, FLOOR_Y - 6, vWidth + 80, 7);
 
   // Scrolling floor tiles (1:1 speed)
   const tileW = 64;
@@ -314,11 +328,15 @@ export function drawBackground(ctx, scrollX, distanceMeters, time) {
   ctx.strokeStyle = palette.floorLine;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(0, FLOOR_Y + 26);
-  ctx.lineTo(WORLD_WIDTH, FLOOR_Y + 26);
-  for (let tx = tileOffset; tx < WORLD_WIDTH + tileW; tx += tileW) {
+  for (let fy = FLOOR_Y + 26; fy < floorBottom; fy += 34) {
+    ctx.moveTo(vLeft - 40, fy);
+    ctx.lineTo(vRight + 40, fy);
+  }
+  const tileSpanY = floorBottom - FLOOR_Y;
+  const tileSlantX = (tileSpanY / (WORLD_HEIGHT - FLOOR_Y)) * 18;
+  for (let tx = tileOffset - tileW; tx < vRight + tileW * 2; tx += tileW) {
     ctx.moveTo(tx, FLOOR_Y + 1);
-    ctx.lineTo(tx - 18, WORLD_HEIGHT);
+    ctx.lineTo(tx - tileSlantX, floorBottom);
   }
   ctx.stroke();
 }
@@ -601,7 +619,7 @@ function drawTableFire(ctx, x, y, time) {
   ctx.restore();
 }
 
-export function drawObstacle(ctx, obs, time) {
+export function drawObstacle(ctx, obs, time, view = null) {
   ctx.save();
 
   if (obs.type === 'gate') {
@@ -963,9 +981,10 @@ export function drawObstacle(ctx, obs, time) {
     }
   } else if (obs.type === 'missile') {
     if (obs.state === 'warning') {
-      // Flashing ! indicator on right edge
+      // Flashing ! indicator pinned to the visible right edge (works in portrait too!)
       const pulse = 0.65 + 0.35 * Math.sin(time * 24);
-      const badgeX = WORLD_WIDTH - 46;
+      const visibleRight = view ? Math.min(WORLD_WIDTH, view.camX + view.viewW) : WORLD_WIDTH;
+      const badgeX = visibleRight - 42;
       const badgeY = obs.y;
       ctx.save();
       ctx.globalAlpha = pulse;
@@ -1191,14 +1210,16 @@ export function drawPopups(ctx, popups) {
   ctx.restore();
 }
 
-export function drawZoneBanner(ctx, banner) {
+export function drawZoneBanner(ctx, banner, view = null) {
   if (!banner || banner.life <= 0) return;
   const alpha = Math.min(1, banner.life / 0.4, (banner.maxLife - banner.life) / 0.25);
+  const vLeft = view ? view.camX : 0;
+  const vWidth = view ? view.viewW : WORLD_WIDTH;
   ctx.save();
   ctx.globalAlpha = Math.max(0, alpha);
-  const w = 320;
+  const w = Math.min(320, vWidth - 44);
   const h = 40;
-  const x = (WORLD_WIDTH - w) / 2;
+  const x = vLeft + (vWidth - w) / 2;
   const y = CEILING_Y + 18;
   ctx.fillStyle = 'rgba(22, 18, 30, 0.84)';
   ctx.strokeStyle = '#ffcf56';
@@ -1208,16 +1229,16 @@ export function drawZoneBanner(ctx, banner) {
   ctx.stroke();
 
   ctx.fillStyle = '#fff7df';
-  ctx.font = '800 16px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = '800 15px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(banner.text, WORLD_WIDTH / 2, y + h / 2 + 1);
+  ctx.fillText(banner.text, vLeft + vWidth / 2, y + h / 2 + 1);
   ctx.restore();
 }
 
-// Compact live altitude bar on the far left of the playfield
-export function drawAltitudeMeter(ctx, tableY, chain) {
-  const barX = 16;
+// Compact live altitude bar on the visible left edge of the playfield
+export function drawAltitudeMeter(ctx, tableY, chain, view = null) {
+  const barX = (view ? view.camX : 0) + 14;
   const topY = CEILING_Y + 24;
   const bottomY = FLOOR_Y - 24;
   const barH = bottomY - topY;

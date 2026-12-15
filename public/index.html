@@ -3,6 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#17141d" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta
       name="description"
       content="Flippy Table — two retro arcade table-flipping modes with stateless Ed25519 replay-verified high scores."
@@ -69,6 +73,7 @@
               id="btn-open-verify"
               class="pill-btn"
               title="Verify a signed high-score certificate"
+              aria-label="Verify signed score"
             >
               <svg class="icon-svg icon-shield" viewBox="0 0 24 24" aria-hidden="true">
                 <path
@@ -87,7 +92,7 @@
                   stroke-linejoin="round"
                 />
               </svg>
-              <span>Verify</span>
+              <span class="pill-btn-label">Verify</span>
             </button>
 
             <button
@@ -208,7 +213,7 @@
                 Restart
               </button>
             </div>
-            <p class="control-hint">Press <kbd>P</kbd> or <kbd>Esc</kbd> to resume</p>
+            <p class="control-hint keyboard-only">Press <kbd>P</kbd> or <kbd>Esc</kbd> to resume</p>
           </div>
         </div>
 
@@ -289,7 +294,7 @@
                 Switch Mode
               </button>
             </div>
-            <p class="control-hint">
+            <p class="control-hint keyboard-only">
               Press <kbd>Space</kbd> or <kbd>Enter</kbd> to launch immediately
             </p>
           </div>

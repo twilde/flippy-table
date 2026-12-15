@@ -616,20 +616,59 @@ export class FlippyTableGame {
     }
   }
 
+  computeViewport() {
+    const aspect = this.canvas.width / Math.max(1, this.canvas.height);
+    const baseAspect = WORLD_WIDTH / WORLD_HEIGHT;
+
+    if (aspect >= baseAspect - 0.05) {
+      // Standard widescreen / desktop / landscape mobile: full 960x540 playfield
+      return {
+        scaleX: this.canvas.width / WORLD_WIDTH,
+        scaleY: this.canvas.height / WORLD_HEIGHT,
+        camX: 0,
+        camY: 0,
+        viewW: WORLD_WIDTH,
+        viewH: WORLD_HEIGHT,
+      };
+    }
+
+    // Portrait / narrow mobile: keep table large and readable with generous forward sightline!
+    // Guarantee at least 460 logical px of horizontal playfield width while keeping aspect 1:1.
+    const minViewW = 460;
+    const scale = Math.min(this.canvas.height / WORLD_HEIGHT, this.canvas.width / minViewW);
+    const viewW = this.canvas.width / scale;
+    const viewH = this.canvas.height / scale;
+
+    // Position the table ~24% from the left edge so incoming columns/obstacles have plenty of runway
+    const desiredCamX = this.sim.table.x - viewW * 0.24;
+    const maxCamX = Math.max(0, WORLD_WIDTH - viewW);
+    const camX = Math.max(0, Math.min(maxCamX, desiredCamX));
+    const camY = -(viewH - WORLD_HEIGHT) / 2;
+
+    return {
+      scaleX: scale,
+      scaleY: scale,
+      camX,
+      camY,
+      viewW,
+      viewH,
+    };
+  }
+
   render() {
     const ctx = this.ctx;
-    ctx.save();
+    const view = this.computeViewport();
 
-    const scaleX = this.canvas.width / WORLD_WIDTH;
-    const scaleY = this.canvas.height / WORLD_HEIGHT;
-    ctx.scale(scaleX, scaleY);
+    ctx.save();
+    ctx.scale(view.scaleX, view.scaleY);
+    ctx.translate(-view.camX, -view.camY);
 
     if (this.shakeTime > 0) {
       const amt = this.shakeStrength * (this.shakeTime / 0.28);
       ctx.translate(randRange(-amt, amt), randRange(-amt, amt));
     }
 
-    drawBackground(ctx, this.sim.scrollX, this.sim.distance, this.time);
+    drawBackground(ctx, this.sim.scrollX, this.sim.distance, this.time, view);
 
     if (this.sim.mascotX > -120) {
       drawFlipperMascot(ctx, this.sim.mascotX, FLOOR_Y, this.sim.mascotLaunch);
@@ -640,7 +679,7 @@ export class FlippyTableGame {
     }
 
     for (const obs of this.sim.obstacles) {
-      drawObstacle(ctx, obs, this.time);
+      drawObstacle(ctx, obs, this.time, view);
     }
 
     drawParticles(ctx, this.particles);
@@ -648,8 +687,8 @@ export class FlippyTableGame {
     drawPopups(ctx, this.popups);
 
     if (this.state === 'playing' || this.state === 'paused') {
-      drawAltitudeMeter(ctx, this.sim.table.y, this.sim.table.chain);
-      drawZoneBanner(ctx, this.banner);
+      drawAltitudeMeter(ctx, this.sim.table.y, this.sim.table.chain, view);
+      drawZoneBanner(ctx, this.banner, view);
     }
 
     ctx.restore();

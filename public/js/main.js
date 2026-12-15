@@ -27,6 +27,8 @@ import {
   getModeLabel,
 } from './verify.js';
 
+const isCoarsePointer = () => window.matchMedia?.('(pointer: coarse)').matches || false;
+
 const MODE_META = {
   classic: {
     label: 'Classic Flip',
@@ -38,6 +40,7 @@ const MODE_META = {
     copy: "Tap to flip your table through stacked office columns. +1 per gate cleared — don't touch the floor!",
     hintHtml:
       '<kbd>Space</kbd> / <kbd>↑</kbd> / <kbd>Click</kbd> / <kbd>Tap</kbd> — tap rhythmically to flip through gaps',
+    touchHint: 'Tap anywhere on screen to flip through each gap',
     zeroScoreNote: 'Clear at least 1 gate to mint a signed certificate.',
     switchLabel: 'Try Office Chaos',
   },
@@ -51,6 +54,7 @@ const MODE_META = {
     copy: 'Tap or hold to tumble-climb higher and rack up chain multipliers. Dodge chairs, lamps, flying mugs & printer lasers.',
     hintHtml:
       '<kbd>Space</kbd> / <kbd>↑</kbd> / <kbd>Click</kbd> / <kbd>Tap</kbd> — hold to keep flipping higher',
+    touchHint: 'Tap & hold anywhere on screen to keep flipping higher',
     zeroScoreNote: 'Score above 0 to mint a signed certificate.',
     switchLabel: 'Try Classic Flip',
   },
@@ -196,7 +200,11 @@ function syncModeUI(mode) {
   summaryScoreLabel.textContent = meta.summaryScoreLabel;
   summaryAuxLabel.textContent = meta.summaryAuxLabel;
   readyModeCopy.textContent = meta.copy;
-  readyControlHint.innerHTML = meta.hintHtml;
+  if (isCoarsePointer()) {
+    readyControlHint.textContent = meta.touchHint;
+  } else {
+    readyControlHint.innerHTML = meta.hintHtml;
+  }
   badgeGameoverMode.textContent = meta.short;
   badgeGameoverMode.classList.toggle('is-chaos', mode === 'chaos');
   btnSwitchModeGameover.textContent = meta.switchLabel;
@@ -397,9 +405,10 @@ function isVerifyModalOpen() {
 
 function resizeCanvas() {
   const rect = stageWrap.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const targetW = Math.max(WORLD_WIDTH, Math.round(rect.width * dpr));
-  const targetH = Math.max(WORLD_HEIGHT, Math.round(rect.height * dpr));
+  const targetW = Math.round(rect.width * dpr);
+  const targetH = Math.round(rect.height * dpr);
   if (canvas.width !== targetW || canvas.height !== targetH) {
     canvas.width = targetW;
     canvas.height = targetH;
@@ -497,6 +506,10 @@ function checkHashForCertificate() {
 
 window.addEventListener('hashchange', checkHashForCertificate);
 window.addEventListener('resize', resizeCanvas);
+window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 80));
+if (window.ResizeObserver) {
+  new ResizeObserver(resizeCanvas).observe(stageWrap);
+}
 
 // Mode switcher buttons (topbar + start card)
 for (const btn of modeButtons) {
@@ -514,11 +527,13 @@ btnSwitchModeGameover.addEventListener('click', (e) => {
 // Game overlay buttons
 btnStart.addEventListener('click', (e) => {
   e.stopPropagation();
+  audio.ensureContext();
   game.beginRun(false);
 });
 
 btnRetry.addEventListener('click', (e) => {
   e.stopPropagation();
+  audio.ensureContext();
   game.restart(false);
 });
 
@@ -677,6 +692,7 @@ stageWrap.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
 
   e.preventDefault();
+  audio.ensureContext();
   activePointerId = e.pointerId;
   stageWrap.setPointerCapture?.(e.pointerId);
   game.pressFlip();

@@ -29,6 +29,7 @@ body {
   color: var(--text);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
 }
 
 body {
@@ -182,6 +183,7 @@ body {
   font-size: 0.7rem;
   font-weight: 800;
   letter-spacing: 0.05em;
+  white-space: nowrap;
 }
 
 .badge-mode.is-chaos {
@@ -657,12 +659,13 @@ body {
 
 .verify-banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.45rem 0.5rem;
   margin-bottom: 0.65rem;
   font-family: var(--font-mono);
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   font-weight: 900;
 }
 
@@ -685,6 +688,7 @@ body {
   border: 1px solid var(--accent);
   color: var(--accent);
   font-size: 0.78rem;
+  white-space: nowrap;
 }
 
 .verify-grid {
@@ -763,7 +767,14 @@ body {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
   cursor: pointer;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
 }
 
 #game-canvas {
@@ -1028,46 +1039,266 @@ kbd {
   margin: 0 0 1.25rem;
 }
 
-/* Responsive tweaks */
-@media (max-width: 680px) {
-  body {
-    padding: 0.5rem;
-    align-items: flex-start;
-  }
-
-  .topbar {
-    padding: 0.55rem 0.65rem;
-  }
-
-  .kaomoji-tag {
+/* Responsive & Mobile Ergonomics */
+@media (pointer: coarse) {
+  .keyboard-only,
+  .footer-controls {
     display: none;
   }
 
+  .tag-input,
+  .token-output,
+  .verify-textarea {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 720px) {
+  body {
+    height: 100dvh;
+    min-height: 100dvh;
+    overflow: hidden;
+    align-items: stretch;
+    padding:
+      max(0.4rem, env(safe-area-inset-top))
+      max(0.45rem, env(safe-area-inset-right))
+      max(0.45rem, env(safe-area-inset-bottom))
+      max(0.45rem, env(safe-area-inset-left));
+  }
+
+  .shell {
+    height: 100%;
+    gap: 0.45rem;
+  }
+
+  .topbar {
+    padding: 0.45rem 0.6rem;
+    gap: 0.42rem;
+    border-radius: 12px;
+  }
+
+  .brand {
+    width: 100%;
+    justify-content: space-between;
+  }
+
   .title {
-    font-size: 1.05rem;
+    font-size: 1rem;
+  }
+
+  .hud {
+    width: 100%;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 0.28rem;
   }
 
   .stat-pill {
-    padding: 0.25rem 0.48rem;
+    padding: 0.22rem 0.4rem;
+    gap: 0.24rem;
+  }
+
+  .stat-label {
+    font-size: 0.58rem;
+  }
+
+  .stat-value {
+    font-size: 0.84rem;
+    min-width: 1.4ch;
+  }
+
+  .hud-actions {
+    gap: 0.25rem;
+    margin-left: 0;
+  }
+
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .pill-btn {
+    height: 34px;
+    padding: 0 0.5rem;
+  }
+
+  .stage-wrap {
+    flex: 1;
+    min-height: 0;
+    aspect-ratio: auto;
+    border-width: 2px;
+    border-radius: 14px;
   }
 
   .card {
-    padding: 1rem 1.05rem;
+    padding: 1rem 1rem;
   }
 
   .card-copy {
     font-size: 0.86rem;
-    margin-bottom: 0.85rem;
+    margin-bottom: 0.8rem;
   }
 
-  .summary-grid {
-    gap: 0.4rem;
-    margin-bottom: 0.85rem;
+  .btn {
+    min-height: 44px;
+  }
+
+  .tag-input,
+  .token-output,
+  .verify-textarea {
+    font-size: 16px;
   }
 
   .footer {
     justify-content: center;
     text-align: center;
+    font-size: 0.74rem;
+    gap: 0.25rem 0.6rem;
+  }
+
+  .footer-controls {
+    display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .pill-btn-label {
+    display: none;
+  }
+
+  .pill-btn {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .mode-picker {
+    grid-template-columns: 1fr;
+    gap: 0.45rem;
+  }
+
+  .mode-card {
+    padding: 0.52rem 0.68rem;
+  }
+
+  .gameover-actions {
+    flex-direction: column;
+  }
+
+  .gameover-actions .btn {
+    width: 100%;
+  }
+
+  .modal-card {
+    padding: 1rem;
+  }
+
+  .modal-actions .btn-sm {
+    flex: 1 1 auto;
+    min-height: 42px;
+  }
+}
+
+/* Landscape mobile phones (short viewport height) */
+@media (max-height: 520px) and (orientation: landscape) {
+  body {
+    height: 100dvh;
+    min-height: 100dvh;
+    overflow: hidden;
+    align-items: stretch;
+    padding:
+      max(0.3rem, env(safe-area-inset-top))
+      max(0.5rem, env(safe-area-inset-right))
+      max(0.3rem, env(safe-area-inset-bottom))
+      max(0.5rem, env(safe-area-inset-left));
+  }
+
+  .shell {
+    height: 100%;
+    max-width: 100%;
+    gap: 0.35rem;
+  }
+
+  .topbar {
+    padding: 0.32rem 0.55rem;
+    border-radius: 10px;
+    flex-wrap: nowrap;
+  }
+
+  .brand {
+    width: auto;
+  }
+
+  .hud {
+    width: auto;
+    flex-wrap: nowrap;
+  }
+
+  .pill-btn-label {
+    display: none;
+  }
+
+  .pill-btn,
+  .icon-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .stage-wrap {
+    flex: 1;
+    min-height: 0;
+    width: auto;
+    max-width: 100%;
+    aspect-ratio: 16 / 9;
+    margin: 0 auto;
+    border-width: 2px;
+    border-radius: 12px;
+  }
+
+  .footer {
+    display: none;
+  }
+
+  .card-start {
+    padding: 0.65rem 0.95rem;
+    max-width: 470px;
+  }
+
+  .card-start .kaomoji-hero {
+    display: none;
+  }
+
+  .card-start .card-title {
+    font-size: 1.05rem;
+    margin-bottom: 0.4rem;
+  }
+
+  .card-start .mode-picker {
+    margin-bottom: 0.45rem;
+    gap: 0.4rem;
+  }
+
+  .card-start .mode-card {
+    padding: 0.4rem 0.58rem;
+  }
+
+  .card-start .card-copy {
+    font-size: 0.78rem;
+    line-height: 1.32;
+    margin-bottom: 0.5rem;
+  }
+
+  .card-start .btn {
+    min-height: 36px;
+    padding: 0.48rem 1.15rem;
+    font-size: 0.86rem;
+  }
+
+  .card-start .control-hint {
+    margin-top: 0.4rem;
+    font-size: 0.72rem;
   }
 }
 
