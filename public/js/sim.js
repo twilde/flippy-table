@@ -1,6 +1,7 @@
 // Shared deterministic fixed-timestep simulation for Flippy Table.
-// Supports two modes:
+// Supports three modes:
 //   - "classic": one-tap rhythmic table flipping through stacked office column gates (+1 per gate)
+//   - "fiendish": brutally fast one-tap column threader with tighter gaps, moving gates, and lethal ceiling
 //   - "chaos": tap-or-hold endless tumble-climber dodging office hazards with chain multipliers
 // Imported directly by both the browser client and the Cloudflare Worker verifier.
 
@@ -13,7 +14,7 @@ export const FIXED_DT = 1 / 60;
 export const ZONE_SPAN = 380;
 export const ZONE_COUNT = 4;
 
-export const VALID_MODES = ['classic', 'chaos'];
+export const VALID_MODES = ['classic', 'fiendish', 'chaos'];
 
 // Shared constants
 const TABLE_FLOOR_Y = FLOOR_Y - 21;
@@ -42,11 +43,25 @@ const CLASSIC_BASE_FLAP = 435;
 const CLASSIC_GATE_WIDTH = 74;
 const CLASSIC_HIT_RADIUS = 15.5;
 
+// Fiendishly Hard mode constants (unforgiving one-tap torture test)
+const FIENDISH_GRAVITY = 1820;
+const FIENDISH_BASE_SPEED = 274;
+const FIENDISH_MAX_SPEED = 415;
+const FIENDISH_HARD_SPEED_CAP = 455;
+const FIENDISH_BASE_FLAP = 474;
+const FIENDISH_HIT_RADIUS = 17.5;
+
 export const MAX_REPLAY_EVENTS = 16000;
 export const MAX_REPLAY_TICKS = 108000; // 30 minutes at 60Hz
 
+export function isGateMode(mode) {
+  return mode === 'classic' || mode === 'fiendish';
+}
+
 export function normalizeMode(mode) {
-  return mode === 'chaos' ? 'chaos' : 'classic';
+  if (mode === 'chaos') return 'chaos';
+  if (mode === 'fiendish') return 'fiendish';
+  return 'classic';
 }
 
 function clamp(v, min, max) {
@@ -111,25 +126,33 @@ export class FlippySim {
     this.lastPressTick = -1;
     this.lastChaosFlipTick = -1;
 
+    const gateMode = isGateMode(this.mode);
+    const fiendish = this.mode === 'fiendish';
+
     this.scrollX = 0;
     this.distance = 0;
     this.score = 0;
-    this.speed = this.mode === 'classic' ? CLASSIC_BASE_SPEED : CHAOS_BASE_SPEED;
+    this.speed = fiendish
+      ? FIENDISH_BASE_SPEED
+      : gateMode
+        ? CLASSIC_BASE_SPEED
+        : CHAOS_BASE_SPEED;
     this.maxChain = 0;
     this.flipsCount = 0;
     this.gatesCleared = 0;
+    this.gatesSpawned = 0;
     this.donuts = 0;
     this.espressos = 0;
     this.nearMisses = 0;
-    this.nextMilestone = this.mode === 'classic' ? 10 : 500;
+    this.nextMilestone = fiendish ? 5 : gateMode ? 10 : 500;
     this.lastZoneIndex = 0;
 
     this.mascotX = 104;
     this.mascotLaunch = 0;
 
-    const startY = this.mode === 'classic' ? 255 : TABLE_FLOOR_Y;
+    const startY = gateMode ? 255 : TABLE_FLOOR_Y;
     this.table = {
-      x: this.mode === 'classic' ? 185 : 158,
+      x: gateMode ? 185 : 158,
       y: startY,
       vy: 0,
       angle: 0,
@@ -176,7 +199,7 @@ export class FlippySim {
       this.lastPressTick = this.ticks;
       const isOpening = !this.started;
       this.started = true;
-      if (this.mode === 'classic') {
+      if (isGateMode(this.mode)) {
         // Pure one-tap flipping: holding does NOT auto-repeat
         this.isHolding = false;
         if (isOpening) {
@@ -220,12 +243,14 @@ export class FlippySim {
       this.maxChain = t.chain;
     }
 
-    const rhythmSnap = Math.min(this.classicFlipStreak - 1, 4) * 7;
-    const impulse = (isOpening ? CLASSIC_BASE_FLAP + 12 : CLASSIC_BASE_FLAP) + rhythmSnap;
+    const fiendish = this.mode === 'fiendish';
+    const baseFlap = fiendish ? FIENDISH_BASE_FLAP : CLASSIC_BASE_FLAP;
+    const rhythmSnap = Math.min(this.classicFlipStreak - 1, 4) * (fiendish ? 8 : 7);
+    const impulse = (isOpening ? baseFlap + 12 : baseFlap) + rhythmSnap;
     t.vy = -impulse;
 
     // Crisp clockwise table flip!
-    t.angularVel = 9.2 + Math.min(this.classicFlipStreak, 5) * 0.45;
+    t.angularVel = (fiendish ? 10.6 : 9.2) + Math.min(this.classicFlipStreak, 5) * 0.45;
     t.scaleX = 1.16;
     t.scaleY = 0.85;
 
@@ -234,7 +259,7 @@ export class FlippySim {
       y: t.y,
       chain: t.chain,
       isOpening,
-      mode: 'classic',
+      mode: this.mode,
     });
   }
 
@@ -277,24 +302,56 @@ export class FlippySim {
   }
 
   spawnClassicGate(xPos) {
-    const difficulty = clamp(this.gatesCleared / 30, 0, 1);
-    const gapHeight = lerpNum(156, 126, difficulty);
-    const marginTop = CEILING_Y + 54 + gapHeight / 2;
-    const marginBottom = FLOOR_Y - 54 - gapHeight / 2;
+    const fiendish = this.mode === 'fiendish';
+    const gateNum = this.gatesSpawned;
+    this.gatesSpawned++;
 
-    // Keep consecutive gates reachable (max delta 148px vertically)
-    const minY = Math.max(marginTop, this.lastGateY - 148);
-    const maxY = Math.min(marginBottom, this.lastGateY + 148);
+    const difficulty = clamp(this.gatesCleared / (fiendish ? 20 : 30), 0, 1);
+    const gapHeight = fiendish
+      ? lerpNum(122, 94, difficulty)
+      : lerpNum(156, 126, difficulty);
+    const halfGap = gapHeight / 2;
+    const pad = fiendish ? 44 : 54;
+    const marginTop = CEILING_Y + pad + halfGap;
+    const marginBottom = FLOOR_Y - pad - halfGap;
+
+    // Keep consecutive gates reachable (fiendish allows much steeper dives & climbs)
+    const maxDelta = fiendish ? 192 : 148;
+    const minY = Math.max(marginTop, this.lastGateY - maxDelta);
+    const maxY = Math.min(marginBottom, this.lastGateY + maxDelta);
     const gapCenterY = this.randRange(minY, maxY);
     this.lastGateY = gapCenterY;
 
     const style = Math.floor(this.rand() * 3); // 0: filing cabinets, 1: archive boxes, 2: server towers
+
+    // Deterministic oscillating columns in Fiendishly Hard starting on the 4th gate!
+    let moveVy = 0;
+    let moveMinY = gapCenterY;
+    let moveMaxY = gapCenterY;
+    if (fiendish && gateNum >= 3) {
+      const moveChance = lerpNum(0.46, 0.78, clamp((gateNum - 3) / 14, 0, 1));
+      if (this.rand() < moveChance) {
+        const travel = this.randRange(40, 72);
+        moveMinY = Math.max(marginTop, gapCenterY - travel);
+        moveMaxY = Math.min(marginBottom, gapCenterY + travel);
+        if (moveMaxY - moveMinY >= 28) {
+          const moveSpeed = this.randRange(48, 86 + difficulty * 38);
+          moveVy = this.rand() < 0.5 ? moveSpeed : -moveSpeed;
+        }
+      }
+    }
+
     this.obstacles.push({
       type: 'gate',
       x: xPos,
       w: CLASSIC_GATE_WIDTH,
-      gapTop: gapCenterY - gapHeight / 2,
-      gapBottom: gapCenterY + gapHeight / 2,
+      gapCenterY,
+      halfGap,
+      gapTop: gapCenterY - halfGap,
+      gapBottom: gapCenterY + halfGap,
+      moveVy,
+      moveMinY,
+      moveMaxY,
       style,
       scored: false,
       flash: 0,
@@ -486,7 +543,7 @@ export class FlippySim {
 
   step() {
     if (this.crashed) return;
-    if (this.mode === 'classic') {
+    if (isGateMode(this.mode)) {
       this.stepClassic();
     } else {
       this.stepChaos();
@@ -495,11 +552,22 @@ export class FlippySim {
 
   stepClassic() {
     const dt = FIXED_DT;
+    const fiendish = this.mode === 'fiendish';
     this.ticks++;
     this.classicRhythmTicks++;
 
-    const diff = clamp(this.gatesCleared / 40, 0, 1);
-    this.speed = lerpNum(CLASSIC_BASE_SPEED, CLASSIC_MAX_SPEED, diff);
+    if (fiendish) {
+      const diff = clamp(this.gatesCleared / 25, 0, 1);
+      const extraCreep = Math.max(0, this.gatesCleared - 25) * 1.4;
+      this.speed = Math.min(
+        FIENDISH_HARD_SPEED_CAP,
+        lerpNum(FIENDISH_BASE_SPEED, FIENDISH_MAX_SPEED, diff) + extraCreep
+      );
+    } else {
+      const diff = clamp(this.gatesCleared / 40, 0, 1);
+      this.speed = lerpNum(CLASSIC_BASE_SPEED, CLASSIC_MAX_SPEED, diff);
+    }
+
     const dx = this.speed * dt;
     this.scrollX += dx;
     this.distance += dx * 0.032;
@@ -517,8 +585,9 @@ export class FlippySim {
 
     const t = this.table;
     t.x += (CLASSIC_TABLE_TARGET_X - t.x) * TABLE_X_EASE;
-    t.vy += CLASSIC_GRAVITY * dt;
-    if (t.vy > 640) t.vy = 640; // Terminal velocity keeps falling predictable
+    t.vy += (fiendish ? FIENDISH_GRAVITY : CLASSIC_GRAVITY) * dt;
+    const maxFall = fiendish ? 760 : 640;
+    if (t.vy > maxFall) t.vy = maxFall;
     t.y += t.vy * dt;
     t.angle += t.angularVel * dt;
     t.angularVel *= AIR_ANGULAR_DAMP;
@@ -526,13 +595,17 @@ export class FlippySim {
     t.scaleX += (1 - t.scaleX) * SCALE_EASE;
     t.scaleY += (1 - t.scaleY) * SCALE_EASE;
 
-    // Ceiling clamp (cannot fly above top columns)
+    // Ceiling: lethal in Fiendishly Hard, gentle clamp in Classic Flip
     if (t.y < TABLE_CEIL_Y) {
       t.y = TABLE_CEIL_Y;
+      if (fiendish) {
+        this.triggerCrash();
+        return;
+      }
       if (t.vy < 0) t.vy = 0;
     }
 
-    // Floor collision crashes in Classic Flip!
+    // Floor collision crashes in both gate modes!
     if (t.y >= TABLE_FLOOR_Y) {
       t.y = TABLE_FLOOR_Y;
       this.triggerCrash();
@@ -550,14 +623,34 @@ export class FlippySim {
     this.nextGateX -= dx;
     if (this.nextGateX <= WORLD_WIDTH + 40) {
       this.spawnClassicGate(this.nextGateX);
-      const spacing = lerpNum(286, 246, clamp(this.gatesCleared / 35, 0, 1));
+      const spacing = fiendish
+        ? lerpNum(246, 196, clamp(this.gatesCleared / 24, 0, 1))
+        : lerpNum(286, 246, clamp(this.gatesCleared / 35, 0, 1));
       this.nextGateX += spacing;
     }
 
     // Update gates, check scoring and collisions
+    const hitRadius = fiendish ? FIENDISH_HIT_RADIUS : CLASSIC_HIT_RADIUS;
+    const insetX = fiendish ? 2 : 4;
+    const insetY = fiendish ? 1 : 2;
     for (let i = this.obstacles.length - 1; i >= 0; i--) {
       const gate = this.obstacles[i];
       gate.x -= dx;
+
+      // Deterministic vertical linear oscillation for moving Fiendish columns
+      if (gate.moveVy) {
+        gate.gapCenterY += gate.moveVy * dt;
+        if (gate.gapCenterY <= gate.moveMinY) {
+          gate.gapCenterY = gate.moveMinY;
+          gate.moveVy = Math.abs(gate.moveVy);
+        } else if (gate.gapCenterY >= gate.moveMaxY) {
+          gate.gapCenterY = gate.moveMaxY;
+          gate.moveVy = -Math.abs(gate.moveVy);
+        }
+        gate.gapTop = gate.gapCenterY - gate.halfGap;
+        gate.gapBottom = gate.gapCenterY + gate.halfGap;
+      }
+
       if (gate.flash > 0) {
         gate.flash = Math.max(0, gate.flash - dt * 3);
       }
@@ -581,21 +674,24 @@ export class FlippySim {
 
         if (this.gatesCleared >= this.nextMilestone) {
           const milestone = this.nextMilestone;
-          this.nextMilestone += 10;
-          this.emit('milestone', { value: milestone, unit: 'GATES' });
+          this.nextMilestone += fiendish ? 5 : 10;
+          this.emit('milestone', {
+            value: milestone,
+            unit: fiendish ? 'FIENDISH GATES' : 'GATES',
+          });
         }
       }
 
-      // Forgiving inset collision against upper and lower office columns
-      const colX = gate.x + 4;
-      const colW = gate.w - 8;
-      const topH = Math.max(0, gate.gapTop - CEILING_Y - 2);
-      const botY = gate.gapBottom + 2;
+      // Collision against upper and lower office columns
+      const colX = gate.x + insetX;
+      const colW = gate.w - insetX * 2;
+      const topH = Math.max(0, gate.gapTop - CEILING_Y - insetY);
+      const botY = gate.gapBottom + insetY;
       const botH = Math.max(0, FLOOR_Y - botY);
 
       if (
-        (topH > 0 && circleIntersectsRect(t.x, t.y, CLASSIC_HIT_RADIUS, colX, CEILING_Y, colW, topH)) ||
-        (botH > 0 && circleIntersectsRect(t.x, t.y, CLASSIC_HIT_RADIUS, colX, botY, colW, botH))
+        (topH > 0 && circleIntersectsRect(t.x, t.y, hitRadius, colX, CEILING_Y, colW, topH)) ||
+        (botH > 0 && circleIntersectsRect(t.x, t.y, hitRadius, colX, botY, colW, botH))
       ) {
         this.triggerCrash();
         return;

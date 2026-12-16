@@ -2,6 +2,7 @@ import {
   replayRun,
   FIXED_DT,
   VALID_MODES,
+  isGateMode,
   MAX_REPLAY_EVENTS,
   MAX_REPLAY_TICKS,
 } from '../public/js/sim.js';
@@ -205,10 +206,9 @@ export default {
       if (replay.summary.score <= 0) {
         return jsonResponse(
           {
-            error:
-              mode === 'classic'
-                ? 'Clear at least 1 gate before signing your score.'
-                : 'Score must be greater than zero to sign.',
+            error: isGateMode(mode)
+              ? 'Clear at least 1 gate before signing your score.'
+              : 'Score must be greater than zero to sign.',
           },
           400
         );

@@ -2,16 +2,17 @@
 
 **Play live at [tableflip.meme](https://tableflip.meme/)**
 
-A lightweight, zero-dependency retro arcade web game built for **Cloudflare Workers Static Assets**, featuring **two original table-flipping modes**, a flaming-table crash effect, and **stateless Ed25519 cryptographic high-score certificates** backed by deterministic server-side replay verification.
+A lightweight, zero-dependency retro arcade web game built for **Cloudflare Workers Static Assets**, featuring **three original table-flipping modes**, a flaming-table crash effect, and **stateless Ed25519 cryptographic high-score certificates** backed by deterministic server-side replay verification.
 
 ![Flippy Table gameplay in Classic Flip mode](docs/screenshot.png)
 
 ## Game Modes
 
 - **Classic Flip** *(default)*: One-tap rhythmic table flipping through stacked office column gates (filing cabinets, cardboard archive boxes, retro printer stacks, and hanging HVAC light banks). `+1` per gate cleared; touching a column or the floor ends the run in flames.
+- **Fiendishly Hard**: Cranked-up one-tap gate threading with tighter gaps, heavier gravity, blistering acceleration, oscillating moving columns, and a lethal ceiling — guaranteed to make your next frustrating meeting feel easy by comparison.
 - **Office Chaos**: Tap or hold to tumble-climb higher and build flip-chain multipliers (`×12` max), safely skidding across the floor while dodging rolling chairs, hanging lamps, telegraphed flying coffee mugs/staplers, and "PC LOAD LETTER" laser-printer beams.
 
-Each mode tracks its own local high score and embeds its mode (`classic` or `chaos`) inside signed `FT1.…` certificates so runs cannot be cross-replayed between modes.
+Each mode tracks its own local high score and embeds its mode (`classic`, `fiendish`, or `chaos`) inside signed `FT1.…` certificates so runs cannot be cross-replayed between modes.
 
 ## Features
 

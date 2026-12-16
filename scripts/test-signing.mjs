@@ -299,8 +299,77 @@ holdThenTapSim.applyInput(1);
 holdThenTapSim.applyInput(0);
 assert.equal(holdThenTapSim.flipsCount, 3, 'Manual tap after 4-tick cooldown should be allowed');
 
-console.log('ALL DUAL-MODE CRYPTO & REPLAY TESTS PASSED:', {
+// 11. Test FIENDISHLY HARD mode: tighter moving gates, lethal ceiling, replay & Ed25519 signing
+const fiendishSeed = 0xf1e4d154;
+const fiendishToken = await mintAgedRunToken(fiendishSeed, 60);
+const fiendishSim = new FlippySim(fiendishSeed, null, 'fiendish');
+const fiendishLog = [];
+let sawMovingGate = false;
+for (let tick = 0; tick < 900 && !fiendishSim.crashed; tick++) {
+  if (tick === 0) {
+    fiendishLog.push([0, 1], [0, 0]);
+    fiendishSim.applyInput(1);
+    fiendishSim.applyInput(0);
+  } else if (fiendishSim.gatesCleared < 5) {
+    const upcoming = fiendishSim.obstacles.find((g) => g.x + g.w > fiendishSim.table.x - 10);
+    if (fiendishSim.obstacles.some((g) => g.moveVy !== 0)) {
+      sawMovingGate = true;
+    }
+    const targetY = upcoming ? (upcoming.gapTop + upcoming.gapBottom) / 2 + 8 : 255;
+    if (fiendishSim.table.y > targetY && fiendishSim.table.vy > -35) {
+      fiendishLog.push([tick, 1], [tick, 0]);
+      fiendishSim.applyInput(1);
+      fiendishSim.applyInput(0);
+    }
+  }
+  fiendishSim.step();
+}
+while (!fiendishSim.crashed && fiendishSim.ticks < 1100) {
+  fiendishSim.step();
+}
+assert.ok(fiendishSim.crashed, 'Fiendish run should end in collision');
+assert.ok(fiendishSim.gatesCleared >= 1, `Expected >= 1 Fiendish gate cleared, got ${fiendishSim.gatesCleared}`);
+assert.ok(sawMovingGate, 'Fiendish mode should spawn at least one moving column gate');
+const fiendishSummary = fiendishSim.getSummary();
+
+const fiendishReplay = replayRun(fiendishSeed, fiendishLog, fiendishSummary.ticks, 'fiendish');
+assert.equal(fiendishReplay.ok, true);
+assert.deepEqual(fiendishReplay.summary, fiendishSummary);
+
+const fiendishSign = await callWorker('/api/score/sign', 'POST', {
+  mode: 'fiendish',
+  runToken: fiendishToken,
+  inputLog: fiendishLog,
+  endTick: fiendishSummary.ticks,
+  tag: 'doom',
+});
+assert.equal(fiendishSign.status, 200, `Fiendish sign failed: ${JSON.stringify(fiendishSign.data)}`);
+assert.equal(fiendishSign.data.payload.m, 'fiendish');
+assert.equal(fiendishSign.data.payload.sc, fiendishSummary.score);
+
+// Cross-mode check: Fiendish replay cannot be signed as Classic!
+const fiendishAsClassic = await callWorker('/api/score/sign', 'POST', {
+  mode: 'classic',
+  runToken: fiendishToken,
+  inputLog: fiendishLog,
+  endTick: fiendishSummary.ticks,
+});
+assert.equal(fiendishAsClassic.status, 400, 'Fiendish replay must not verify as Classic');
+
+// Verify ceiling is lethal in Fiendish mode
+const ceilCrashSim = new FlippySim(fiendishSeed, null, 'fiendish');
+for (let tick = 0; tick < 60 && !ceilCrashSim.crashed; tick++) {
+  if (tick % 6 === 0) {
+    ceilCrashSim.applyInput(1);
+    ceilCrashSim.applyInput(0);
+  }
+  ceilCrashSim.step();
+}
+assert.ok(ceilCrashSim.crashed, 'Hitting the ceiling must crash in Fiendishly Hard mode');
+
+console.log('ALL TRI-MODE CRYPTO & REPLAY TESTS PASSED:', {
   kid: pubRes.data.kid,
   classicGates: classicSummary.score,
+  fiendishGates: fiendishSummary.score,
   chaosScore: chaosSummary.score,
 });

@@ -219,7 +219,7 @@ function drawHiVizVest(ctx, x, topY, scale = 1) {
   ctx.restore();
 }
 
-export function drawBackground(ctx, scrollX, distanceMeters, time, view = null) {
+export function drawBackground(ctx, scrollX, distanceMeters, time, view = null, isFiendish = false) {
   const palette = getZoneInfo(distanceMeters);
   const vLeft = view ? view.camX : 0;
   const vTop = view ? view.camY : 0;
@@ -415,11 +415,28 @@ export function drawBackground(ctx, scrollX, distanceMeters, time, view = null) 
     }
   }
 
-  // Ceiling bar
+  // Ceiling bar (crimson hazard stripes in Fiendishly Hard to telegraph lethal ceiling!)
   ctx.fillStyle = palette.ceiling;
   ctx.fillRect(vLeft - 40, 0, vWidth + 80, CEILING_Y);
-  ctx.fillStyle = palette.accent;
-  ctx.fillRect(vLeft - 40, CEILING_Y - 4, vWidth + 80, 4);
+  if (isFiendish) {
+    ctx.fillStyle = '#ff4757';
+    ctx.fillRect(vLeft - 40, CEILING_Y - 6, vWidth + 80, 6);
+    const stripeW = 28;
+    const stripeOff = -((scrollX * 1.0) % stripeW);
+    ctx.fillStyle = '#24141c';
+    for (let sx = stripeOff - stripeW; sx < vRight + stripeW; sx += stripeW) {
+      ctx.beginPath();
+      ctx.moveTo(sx, CEILING_Y - 6);
+      ctx.lineTo(sx + 12, CEILING_Y - 6);
+      ctx.lineTo(sx + 6, CEILING_Y);
+      ctx.lineTo(sx - 6, CEILING_Y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else {
+    ctx.fillStyle = palette.accent;
+    ctx.fillRect(vLeft - 40, CEILING_Y - 4, vWidth + 80, 4);
+  }
 
   // Subtle ceiling vents
   const ventSpacing = 220;
@@ -739,7 +756,8 @@ export function drawObstacle(ctx, obs, time, view = null) {
   ctx.save();
 
   if (obs.type === 'gate') {
-    const { x, w, gapTop, gapBottom, style, flash } = obs;
+    const { x, w, gapTop, gapBottom, style, flash, moveVy } = obs;
+    const isMoving = Boolean(moveVy);
     const capPad = 5;
     const capH = 18;
 
@@ -747,6 +765,19 @@ export function drawObstacle(ctx, obs, time, view = null) {
     if (flash > 0) {
       ctx.fillStyle = `rgba(255, 223, 107, ${flash * 0.28})`;
       ctx.fillRect(x + 4, gapTop, w - 8, gapBottom - gapTop);
+    }
+
+    // Subtle vertical piston rail behind oscillating Fiendish columns
+    if (isMoving) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 71, 87, 0.24)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(x + w / 2, CEILING_Y);
+      ctx.lineTo(x + w / 2, FLOOR_Y);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // --- TOP COLUMN: Hanging office HVAC duct + fluorescent light cap ---
@@ -780,11 +811,12 @@ export function drawObstacle(ctx, obs, time, view = null) {
       ctx.fill();
       ctx.stroke();
 
-      // Caution amber strips + glowing underside tube
-      ctx.fillStyle = '#eb8d34';
+      // Caution amber strips (or blinking crimson beacons on moving Fiendish gates) + glowing tube
+      const movingPulse = Math.sin(time * 14) > 0;
+      ctx.fillStyle = isMoving ? (movingPulse ? '#ff3b4e' : '#ff9f43') : '#eb8d34';
       ctx.fillRect(x - capPad + 6, capY + 4, 10, 5);
       ctx.fillRect(x + w + capPad - 16, capY + 4, 10, 5);
-      ctx.fillStyle = '#fff9d6';
+      ctx.fillStyle = isMoving ? '#ffd6d6' : '#fff9d6';
       ctx.fillRect(x + 4, gapTop - 5, w - 8, 4);
     }
 
@@ -914,6 +946,14 @@ export function drawObstacle(ctx, obs, time, view = null) {
         if (Math.round(gapBottom) % 8 === 3 && bodyH > 52) {
           drawHiVizVest(ctx, x + 16, bodyY + 10, 0.92);
         }
+      }
+
+      // Blinking hydraulic indicator on bottom cap of moving Fiendish gates
+      if (isMoving) {
+        const pulse = Math.sin(time * 14) > 0;
+        ctx.fillStyle = pulse ? '#ff3b4e' : '#ff9f43';
+        ctx.fillRect(x - capPad + 6, gapBottom + 5, 10, 5);
+        ctx.fillRect(x + w + capPad - 16, gapBottom + 5, 10, 5);
       }
 
       // Rare safety cone standing at the base of the column

@@ -9,7 +9,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta
       name="description"
-      content="Flippy Table — two retro arcade table-flipping modes with stateless Ed25519 replay-verified high scores."
+      content="Flippy Table — three retro arcade table-flipping modes with stateless Ed25519 replay-verified high scores."
     />
     <title>Flippy Table (╯°□°)╯︵ ┻━┻</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -29,6 +29,14 @@
               aria-pressed="true"
             >
               Classic
+            </button>
+            <button
+              type="button"
+              class="mode-btn"
+              data-mode-select="fiendish"
+              aria-pressed="false"
+            >
+              Fiendish
             </button>
             <button
               type="button"
@@ -178,6 +186,15 @@
               >
                 <span class="mode-card-name">Classic Flip</span>
                 <span class="mode-card-desc">One-tap rhythm · thread office columns</span>
+              </button>
+              <button
+                type="button"
+                class="mode-card"
+                data-mode-select="fiendish"
+                aria-pressed="false"
+              >
+                <span class="mode-card-name">Fiendishly Hard</span>
+                <span class="mode-card-desc">Moving gates · tiny gaps · lethal ceiling</span>
               </button>
               <button
                 type="button"

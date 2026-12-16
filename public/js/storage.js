@@ -4,8 +4,8 @@ const MODE_KEY = 'flippy-table:mode';
 const TAG_KEY = 'flippy-table:tag';
 const MUTED_KEY = 'flippy-table:muted';
 
-const memoryHighScores = { classic: 0, chaos: 0 };
-const memoryBestCerts = { classic: '', chaos: '' };
+const memoryHighScores = { classic: 0, fiendish: 0, chaos: 0 };
+const memoryBestCerts = { classic: '', fiendish: '', chaos: '' };
 let memoryMode = 'classic';
 let memoryTag = '';
 let memoryMuted = false;
@@ -24,7 +24,9 @@ function detectLocalStorage() {
 const storageAvailable = detectLocalStorage();
 
 function normMode(mode) {
-  return mode === 'chaos' ? 'chaos' : 'classic';
+  if (mode === 'chaos') return 'chaos';
+  if (mode === 'fiendish') return 'fiendish';
+  return 'classic';
 }
 
 function highScoreKey(mode) {

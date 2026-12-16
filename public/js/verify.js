@@ -139,7 +139,9 @@ export async function requestRunChallenge() {
 }
 
 export function getModeLabel(mode) {
-  return mode === 'classic' ? 'Classic Flip' : 'Office Chaos';
+  if (mode === 'classic') return 'Classic Flip';
+  if (mode === 'fiendish') return 'Fiendishly Hard';
+  return 'Office Chaos';
 }
 
 export async function signRunReplay({ mode, runToken, inputLog, endTick, tag }) {

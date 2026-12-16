@@ -80,13 +80,13 @@ body {
   appearance: none;
   border: none;
   border-radius: 7px;
-  padding: 0.28rem 0.62rem;
+  padding: 0.26rem 0.5rem;
   background: transparent;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 800;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
 }
@@ -100,9 +100,14 @@ body {
   color: var(--accent-ink);
 }
 
+.mode-btn[data-mode-select='fiendish'].is-active {
+  background: var(--danger);
+  color: #fff6f7;
+}
+
 .card-start {
-  max-width: 500px;
-  padding: 1.05rem 1.3rem;
+  max-width: 575px;
+  padding: 1rem 1.25rem;
 }
 
 .card-start .kaomoji-hero {
@@ -124,9 +129,9 @@ body {
 
 .mode-picker {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.55rem;
-  margin-bottom: 0.8rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
 }
 
 .mode-card {
@@ -135,7 +140,7 @@ body {
   flex-direction: column;
   align-items: flex-start;
   gap: 0.18rem;
-  padding: 0.58rem 0.72rem;
+  padding: 0.55rem 0.65rem;
   border-radius: 11px;
   border: 1.5px solid var(--border);
   background: var(--bg);
@@ -155,15 +160,25 @@ body {
   box-shadow: 0 0 0 1px rgba(255, 207, 86, 0.35);
 }
 
+.mode-card[data-mode-select='fiendish'].is-active {
+  border-color: var(--danger);
+  background: rgba(255, 92, 108, 0.14);
+  box-shadow: 0 0 0 1px rgba(255, 92, 108, 0.42);
+}
+
 .mode-card-name {
   font-family: var(--font-mono);
-  font-size: 0.88rem;
+  font-size: 0.84rem;
   font-weight: 900;
   color: var(--text);
 }
 
 .mode-card.is-active .mode-card-name {
   color: var(--accent);
+}
+
+.mode-card[data-mode-select='fiendish'].is-active .mode-card-name {
+  color: #ff7a88;
 }
 
 .mode-card-desc {
@@ -190,6 +205,19 @@ body {
   background: rgba(255, 124, 67, 0.16);
   border-color: var(--accent-hot);
   color: var(--accent-hot);
+}
+
+.badge-mode.is-fiendish {
+  background: rgba(255, 92, 108, 0.18);
+  border-color: var(--danger);
+  color: #ff7a88;
+}
+
+.stage-wrap.is-fiendish {
+  border-color: rgba(255, 92, 108, 0.72);
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(255, 92, 108, 0.35);
 }
 
 .gameover-actions {
@@ -1280,8 +1308,8 @@ kbd {
   }
 
   .card-start {
-    padding: 0.65rem 0.95rem;
-    max-width: 470px;
+    padding: 0.6rem 0.9rem;
+    max-width: 540px;
   }
 
   .card-start .kaomoji-hero {

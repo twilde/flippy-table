@@ -1,7 +1,7 @@
 import { ArcadeAudio } from './audio.js';
 import { FlippyTableGame } from './game.js';
 import { WORLD_WIDTH, WORLD_HEIGHT } from './sprites.js';
-import { normalizeMode } from './sim.js';
+import { normalizeMode, isGateMode, VALID_MODES } from './sim.js';
 import {
   loadMode,
   saveMode,
@@ -42,6 +42,22 @@ const MODE_META = {
       '<kbd>Space</kbd> / <kbd>↑</kbd> / <kbd>Click</kbd> / <kbd>Tap</kbd> — tap rhythmically to flip through gaps',
     touchHint: 'Tap anywhere on screen to flip through each gap',
     zeroScoreNote: 'Clear at least 1 gate to mint a signed certificate.',
+    nextMode: 'fiendish',
+    switchLabel: 'Try Fiendishly Hard',
+  },
+  fiendish: {
+    label: 'Fiendishly Hard',
+    short: 'FIENDISHLY HARD',
+    scoreLabel: 'GATES',
+    summaryScoreLabel: 'Gates',
+    auxLabel: 'FLIPS',
+    summaryAuxLabel: 'Flips',
+    copy: 'Tighter gaps, blistering acceleration, moving office columns, and a lethal ceiling — built to make your next meeting feel easy.',
+    hintHtml:
+      '<kbd>Space</kbd> / <kbd>↑</kbd> / <kbd>Click</kbd> / <kbd>Tap</kbd> — thread moving gaps · ceiling & floor both burn',
+    touchHint: 'Tap carefully — moving gaps, tight clearances, lethal ceiling',
+    zeroScoreNote: 'Survive at least 1 gate to mint a signed Fiendish certificate.',
+    nextMode: 'chaos',
     switchLabel: 'Try Office Chaos',
   },
   chaos: {
@@ -56,6 +72,7 @@ const MODE_META = {
       '<kbd>Space</kbd> / <kbd>↑</kbd> / <kbd>Click</kbd> / <kbd>Tap</kbd> — hold to keep flipping higher',
     touchHint: 'Tap & hold anywhere on screen to keep flipping higher',
     zeroScoreNote: 'Score above 0 to mint a signed certificate.',
+    nextMode: 'classic',
     switchLabel: 'Try Classic Flip',
   },
 };
@@ -193,7 +210,12 @@ function syncClearBestButton(best) {
 }
 
 function getAvailableSavedCert() {
-  return loadBestCertificate(activeMode) || loadBestCertificate(activeMode === 'classic' ? 'chaos' : 'classic');
+  const ordered = [activeMode, ...VALID_MODES.filter((m) => m !== activeMode)];
+  for (const mode of ordered) {
+    const cert = loadBestCertificate(mode);
+    if (cert) return cert;
+  }
+  return '';
 }
 
 function syncMyBestCertButton() {
@@ -214,6 +236,8 @@ function syncModeUI(mode) {
   }
   badgeGameoverMode.textContent = meta.short;
   badgeGameoverMode.classList.toggle('is-chaos', mode === 'chaos');
+  badgeGameoverMode.classList.toggle('is-fiendish', mode === 'fiendish');
+  stageWrap.classList.toggle('is-fiendish', mode === 'fiendish');
   btnSwitchModeGameover.textContent = meta.switchLabel;
 
   for (const btn of modeButtons) {
@@ -369,7 +393,7 @@ function renderVerifyResult(res) {
   }
 
   const p = res.payload || {};
-  const certMode = p.m === 'classic' ? 'classic' : 'chaos';
+  const certMode = p.m === 'classic' ? 'classic' : p.m === 'fiendish' ? 'fiendish' : 'chaos';
   lastVerifiedToken = res.token || '';
   btnTestTamper.hidden = !lastVerifiedToken;
   verifyResult.classList.add(res.dev ? 'is-dev' : 'is-valid');
@@ -386,7 +410,9 @@ function renderVerifyResult(res) {
   badges.className = 'verify-badges';
 
   const modeChip = document.createElement('span');
-  modeChip.className = `badge-mode${certMode === 'chaos' ? ' is-chaos' : ''}`;
+  modeChip.className = `badge-mode${
+    certMode === 'chaos' ? ' is-chaos' : certMode === 'fiendish' ? ' is-fiendish' : ''
+  }`;
   modeChip.textContent = getModeLabel(certMode).toUpperCase();
   badges.append(modeChip);
 
@@ -400,20 +426,19 @@ function renderVerifyResult(res) {
 
   const grid = document.createElement('dl');
   grid.className = 'verify-grid';
-  const stats =
-    certMode === 'classic'
-      ? [
-          ['Gates', Number(p.sc || 0).toLocaleString()],
-          ['Flips', Number(p.fl || 0).toLocaleString()],
-          ['Distance', `${Number(p.d || 0)}m`],
-          ['Peak Tap', `×${Number(p.mc || 0)}`],
-        ]
-      : [
-          ['Score', Number(p.sc || 0).toLocaleString()],
-          ['Distance', `${Number(p.d || 0)}m`],
-          ['Max Chain', `×${Number(p.mc || 0)}`],
-          ['Flips', Number(p.fl || 0).toLocaleString()],
-        ];
+  const stats = isGateMode(certMode)
+    ? [
+        ['Gates', Number(p.sc || 0).toLocaleString()],
+        ['Flips', Number(p.fl || 0).toLocaleString()],
+        ['Distance', `${Number(p.d || 0)}m`],
+        ['Peak Tap', `×${Number(p.mc || 0)}`],
+      ]
+    : [
+        ['Score', Number(p.sc || 0).toLocaleString()],
+        ['Distance', `${Number(p.d || 0)}m`],
+        ['Max Chain', `×${Number(p.mc || 0)}`],
+        ['Flips', Number(p.fl || 0).toLocaleString()],
+      ];
   for (const [label, value] of stats) {
     const item = document.createElement('div');
     item.className = 'verify-stat';
@@ -536,7 +561,7 @@ const game = new FlippyTableGame(canvas, {
       hudBest.textContent = highScore.toLocaleString();
       syncClearBestButton(highScore);
     }
-    const auxText = mode === 'classic' ? String(flipsCount || 0) : `×${chain}`;
+    const auxText = isGateMode(mode) ? String(flipsCount || 0) : `×${chain}`;
     if (auxText !== lastDisplayedAux) {
       lastDisplayedAux = auxText;
       hudChain.textContent = auxText;
@@ -562,8 +587,9 @@ const game = new FlippyTableGame(canvas, {
       }
       summaryScore.textContent = summary.score.toLocaleString();
       summaryBest.textContent = summary.highScore.toLocaleString();
-      summaryChain.textContent =
-        activeMode === 'classic' ? summary.flipsCount.toLocaleString() : `×${summary.maxChain}`;
+      summaryChain.textContent = isGateMode(activeMode)
+        ? summary.flipsCount.toLocaleString()
+        : `×${summary.maxChain}`;
       summaryDistance.textContent = `${summary.distance}m`;
       badgeNewBest.hidden = !summary.isNewBest;
       syncClearBestButton(summary.highScore);
@@ -635,7 +661,7 @@ for (const btn of modeButtons) {
 
 btnSwitchModeGameover.addEventListener('click', (e) => {
   e.stopPropagation();
-  selectMode(activeMode === 'classic' ? 'chaos' : 'classic');
+  selectMode(MODE_META[activeMode].nextMode);
 });
 
 // Game overlay buttons

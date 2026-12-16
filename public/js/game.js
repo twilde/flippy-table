@@ -1,4 +1,4 @@
-import { FlippySim, FIXED_DT, MAX_CHAIN, normalizeMode } from './sim.js';
+import { FlippySim, FIXED_DT, MAX_CHAIN, normalizeMode, isGateMode } from './sim.js';
 import {
   WORLD_WIDTH,
   WORLD_HEIGHT,
@@ -527,7 +527,7 @@ export class FlippyTableGame {
 
     if (this.state === 'ready') {
       this.sim.scrollX += 48 * dt;
-      if (this.mode === 'classic') {
+      if (isGateMode(this.mode)) {
         this.sim.table.y = 248 + Math.sin(this.time * 3.4) * 14;
         this.sim.table.angle = Math.sin(this.time * 3.4) * 0.16;
       } else {
@@ -683,7 +683,7 @@ export class FlippyTableGame {
       ctx.translate(randRange(-amt, amt), randRange(-amt, amt));
     }
 
-    drawBackground(ctx, this.sim.scrollX, this.sim.distance, this.time, view);
+    drawBackground(ctx, this.sim.scrollX, this.sim.distance, this.time, view, this.mode === 'fiendish');
 
     if (this.sim.mascotX > -120) {
       drawFlipperMascot(ctx, this.sim.mascotX, FLOOR_Y, this.sim.mascotLaunch);
