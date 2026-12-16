@@ -140,8 +140,15 @@ export function loadSigningKeys(env) {
     return cachedKeysPromise;
   }
   cachedSource = secretRaw;
-  cachedKeysPromise = buildKeyMaterial(secretRaw);
-  return cachedKeysPromise;
+  const pending = buildKeyMaterial(secretRaw).catch((err) => {
+    if (cachedKeysPromise === pending) {
+      cachedKeysPromise = null;
+      cachedSource = null;
+    }
+    throw err;
+  });
+  cachedKeysPromise = pending;
+  return pending;
 }
 
 export async function signToken(privateKey, prefix, domain, payloadObj) {
@@ -159,9 +166,13 @@ export function extractTokenString(rawInput) {
   if (!trimmed) return '';
 
   // Support pasting a full shareable #verify=... URL directly!
-  const hashMatch = trimmed.match(/[#?&]verify=([A-Za-z0-9._-]+)/);
+  const hashMatch = trimmed.match(/[#?&]verify=([A-Za-z0-9._%-]+)/);
   if (hashMatch) {
-    return hashMatch[1];
+    try {
+      return decodeURIComponent(hashMatch[1]).trim();
+    } catch {
+      return hashMatch[1].trim();
+    }
   }
   return trimmed;
 }
@@ -175,7 +186,7 @@ export async function verifyToken(publicKey, expectedPrefix, domain, rawToken) {
 
   const [prefix, payloadB64, sigB64] = parts;
   if (prefix !== expectedPrefix) {
-    return { ok: false, error: `Unexpected token prefix "${prefix}" (expected "${expectedPrefix}").` };
+    return { ok: false, error: `Unexpected token prefix (expected "${expectedPrefix}").` };
   }
 
   const payloadBytes = fromBase64Url(payloadB64);

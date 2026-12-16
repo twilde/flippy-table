@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { FlippySim, replayRun } from '../public/js/sim.js';
+import { verifyScoreCertificate } from '../public/js/verify.js';
 import { RUN_PREFIX, RUN_DOMAIN, loadSigningKeys, signToken } from '../worker/crypto.js';
 import worker from '../worker/index.js';
 
@@ -10,22 +11,22 @@ const testSeedKey = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toSt
 const env = { SCORE_SIGNING_KEY: testSeedKey };
 const keys = await loadSigningKeys(env);
 
-async function callWorker(path, method = 'GET', body = null) {
+async function callWorker(path, method = 'GET', body = null, customEnv = env) {
   const req = new Request(`https://flippy.example${path}`, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : {},
     body: body ? JSON.stringify(body) : undefined,
   });
-  const res = await worker.fetch(req, env);
-  return { status: res.status, data: await res.json() };
+  const res = await worker.fetch(req, customEnv);
+  return { status: res.status, headers: res.headers, data: await res.json() };
 }
 
 // Helper to mint a backdated valid run token so fast CI tests do not have to sleep real-time.
-async function mintAgedRunToken(seed, ageSeconds = 60) {
+async function mintAgedRunToken(seed, ageSeconds = 60, customKeys = keys) {
   const nowSec = Math.floor(Date.now() / 1000);
   const iat = nowSec - ageSeconds;
   const payload = { v: 1, s: seed >>> 0, iat, exp: iat + 3600 };
-  return signToken(keys.privateKey, RUN_PREFIX, RUN_DOMAIN, payload);
+  return signToken(customKeys.privateKey, RUN_PREFIX, RUN_DOMAIN, payload);
 }
 
 // 1. Public key endpoint
@@ -366,6 +367,215 @@ for (let tick = 0; tick < 60 && !ceilCrashSim.crashed; tick++) {
   ceilCrashSim.step();
 }
 assert.ok(ceilCrashSim.crashed, 'Hitting the ceiling must crash in Fiendishly Hard mode');
+
+// 12. Security headers, Cache-Control, and 405 method enforcement
+assert.equal(pubRes.headers.get('cache-control'), 'public, max-age=300');
+for (const res of [pubRes, startRes, classicSign, verifyOk]) {
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(res.headers.get('x-frame-options'), 'DENY');
+}
+for (const res of [startRes, classicSign, verifyOk]) {
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+}
+for (const [path, badMethod] of [
+  ['/api/public-key', 'POST'],
+  ['/api/run/start', 'GET'],
+  ['/api/score/sign', 'GET'],
+  ['/api/score/verify', 'GET'],
+]) {
+  const methodRes = await callWorker(path, badMethod);
+  assert.equal(methodRes.status, 405, `${badMethod} ${path} should return 405`);
+}
+
+// 13. Cross-domain rejection, non-reflecting prefix error, URL extraction, sig tampering, expired/future tokens
+const ftrAsCert = await callWorker('/api/score/verify', 'POST', { token: classicToken });
+assert.equal(ftrAsCert.status, 200);
+assert.equal(ftrAsCert.data.valid, false, 'FTR1 run token must not verify as FT1 score certificate');
+
+const certAsRun = await callWorker('/api/score/sign', 'POST', {
+  mode: 'classic',
+  runToken: classicSign.data.token,
+  inputLog: classicLog,
+  endTick: classicSummary.ticks,
+});
+assert.equal(certAsRun.status, 400, 'FT1 score certificate must not verify as FTR1 run token');
+
+const longBadPrefixRes = await callWorker('/api/score/verify', 'POST', {
+  token: `${'X'.repeat(500)}.abc.def`,
+});
+assert.equal(longBadPrefixRes.data.valid, false);
+assert.equal(longBadPrefixRes.data.error.includes('XXXX'), false, 'Error must not reflect user token prefix');
+
+for (const shareUrl of [
+  `https://tableflip.meme/#verify=${encodeURIComponent(classicSign.data.token)}`,
+  `https://tableflip.meme/#verify=${classicSign.data.token.replaceAll('.', '%2E')}`,
+]) {
+  const urlVerify = await callWorker('/api/score/verify', 'POST', { token: shareUrl });
+  assert.equal(urlVerify.data.valid, true, `Share URL should verify: ${shareUrl}`);
+}
+
+const sigTamperParts = classicSign.data.token.split('.');
+sigTamperParts[2] =
+  sigTamperParts[2].slice(0, 10) +
+  (sigTamperParts[2][10] === 'A' ? 'B' : 'A') +
+  sigTamperParts[2].slice(11);
+const verifySigBad = await callWorker('/api/score/verify', 'POST', { token: sigTamperParts.join('.') });
+assert.equal(verifySigBad.data.valid, false, '1-byte signature tamper must fail verification');
+
+const nowSecForTtl = Math.floor(Date.now() / 1000);
+const expiredToken = await signToken(keys.privateKey, RUN_PREFIX, RUN_DOMAIN, {
+  v: 1,
+  s: classicSeed,
+  iat: nowSecForTtl - 4000,
+  exp: nowSecForTtl - 10,
+});
+const expiredRes = await callWorker('/api/score/sign', 'POST', {
+  mode: 'classic',
+  runToken: expiredToken,
+  inputLog: classicLog,
+  endTick: classicSummary.ticks,
+});
+assert.equal(expiredRes.status, 400, 'Expired runToken must be rejected');
+
+const futureToken = await signToken(keys.privateKey, RUN_PREFIX, RUN_DOMAIN, {
+  v: 1,
+  s: classicSeed,
+  iat: nowSecForTtl + 10,
+  exp: nowSecForTtl + 3610,
+});
+const futureRes = await callWorker('/api/score/sign', 'POST', {
+  mode: 'classic',
+  runToken: futureToken,
+  inputLog: classicLog,
+  endTick: classicSummary.ticks,
+});
+assert.equal(futureRes.status, 400, 'Future-dated runToken must be rejected');
+
+// 14. Tag sanitization and zero-score classic rejection
+const sanitizedTagSign = await callWorker('/api/score/sign', 'POST', {
+  mode: 'classic',
+  runToken: classicToken,
+  inputLog: classicLog,
+  endTick: classicSummary.ticks,
+  tag: '  ab!@#_12-9999  ',
+});
+assert.equal(sanitizedTagSign.status, 200);
+assert.equal(sanitizedTagSign.data.payload.tag, 'AB_12-99');
+
+const zeroSim = new FlippySim(classicSeed, null, 'classic');
+const zeroLog = [[0, 1], [0, 0]];
+zeroSim.applyInput(1);
+zeroSim.applyInput(0);
+while (!zeroSim.crashed && zeroSim.ticks < 300) {
+  zeroSim.step();
+}
+assert.ok(zeroSim.crashed && zeroSim.getSummary().score === 0);
+const zeroSignRes = await callWorker('/api/score/sign', 'POST', {
+  mode: 'classic',
+  runToken: classicToken,
+  inputLog: zeroLog,
+  endTick: zeroSim.ticks,
+});
+assert.equal(zeroSignRes.status, 400, 'Zero-score classic run must be rejected');
+
+// 15. Dev fallback key, JWK SCORE_SIGNING_KEY, and rejected loadSigningKeys recovery
+const devEnv = {};
+const devPubRes = await callWorker('/api/public-key', 'GET', null, devEnv);
+assert.equal(devPubRes.status, 200);
+assert.equal(devPubRes.data.dev, true);
+const devKeys = await loadSigningKeys(devEnv);
+const devRunToken = await mintAgedRunToken(classicSeed, 30, devKeys);
+const devSignRes = await callWorker(
+  '/api/score/sign',
+  'POST',
+  {
+    mode: 'classic',
+    runToken: devRunToken,
+    inputLog: classicLog,
+    endTick: classicSummary.ticks,
+  },
+  devEnv
+);
+assert.equal(devSignRes.status, 200);
+assert.equal(devSignRes.data.dev, true);
+assert.equal(devSignRes.data.payload.dev, 1);
+const devVerifyRes = await callWorker('/api/score/verify', 'POST', { token: devSignRes.data.token }, devEnv);
+assert.equal(devVerifyRes.data.valid, true);
+assert.equal(devVerifyRes.data.dev, true);
+
+const jwkKp = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+const jwkSecret = JSON.stringify(await crypto.subtle.exportKey('jwk', jwkKp.privateKey));
+const jwkEnv = { SCORE_SIGNING_KEY: jwkSecret };
+const jwkKeys = await loadSigningKeys(jwkEnv);
+assert.equal(jwkKeys.dev, false);
+const jwkRunToken = await mintAgedRunToken(classicSeed, 30, jwkKeys);
+const jwkSignRes = await callWorker(
+  '/api/score/sign',
+  'POST',
+  {
+    mode: 'classic',
+    runToken: jwkRunToken,
+    inputLog: classicLog,
+    endTick: classicSummary.ticks,
+  },
+  jwkEnv
+);
+assert.equal(jwkSignRes.status, 200);
+assert.equal(jwkSignRes.data.dev, false);
+assert.equal(jwkSignRes.data.payload.dev, undefined);
+const jwkVerifyRes = await callWorker('/api/score/verify', 'POST', { token: jwkSignRes.data.token }, jwkEnv);
+assert.equal(jwkVerifyRes.data.valid, true);
+assert.equal(jwkVerifyRes.data.dev, false);
+
+await assert.rejects(() => loadSigningKeys({ SCORE_SIGNING_KEY: '{bad' }));
+await assert.rejects(() => loadSigningKeys({ SCORE_SIGNING_KEY: '{bad' }));
+const recoveredKeys = await loadSigningKeys(env);
+assert.equal(recoveredKeys.kid, keys.kid);
+
+// 16. In-browser Web Crypto verification path in public/js/verify.js (including transient 500 recovery)
+const prevWindow = globalThis.window;
+const prevFetch = globalThis.fetch;
+let failPublicKeyOnce = true;
+globalThis.window = {
+  crypto: globalThis.crypto,
+  location: { origin: 'https://flippy.example', pathname: '/' },
+};
+globalThis.fetch = async (input, init = {}) => {
+  const url = typeof input === 'string' && input.startsWith('/') ? `https://flippy.example${input}` : String(input);
+  if (failPublicKeyOnce && url.endsWith('/api/public-key')) {
+    failPublicKeyOnce = false;
+    return new Response(JSON.stringify({ error: 'transient failure' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+  return worker.fetch(new Request(url, init), env);
+};
+try {
+  const transientFail = await verifyScoreCertificate(classicSign.data.token);
+  assert.equal(transientFail.valid, false, 'Transient /api/public-key 500 should fail verification');
+
+  const browserOk = await verifyScoreCertificate(classicSign.data.token);
+  assert.equal(browserOk.valid, true, 'verifyScoreCertificate must recover after transient 500');
+  assert.equal(browserOk.method, 'Web Crypto Ed25519 (in-browser)');
+  assert.equal(browserOk.payload.sc, classicSummary.score);
+
+  const browserTampered = await verifyScoreCertificate(parts.join('.'));
+  assert.equal(browserTampered.valid, false);
+  assert.equal(browserTampered.method, 'Web Crypto Ed25519 (in-browser)');
+
+  const browserBadPrefix = await verifyScoreCertificate(`${'X'.repeat(500)}.abc.def`);
+  assert.equal(browserBadPrefix.valid, false);
+  assert.equal(browserBadPrefix.error.includes('XXXX'), false);
+} finally {
+  if (prevWindow === undefined) {
+    delete globalThis.window;
+  } else {
+    globalThis.window = prevWindow;
+  }
+  globalThis.fetch = prevFetch;
+}
 
 console.log('ALL TRI-MODE CRYPTO & REPLAY TESTS PASSED:', {
   kid: pubRes.data.kid,

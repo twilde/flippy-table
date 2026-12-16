@@ -182,7 +182,7 @@ export async function verifyScoreCertificate(rawInput) {
     return {
       valid: false,
       error:
-        'Signing Worker unavailable in pure static mode. Run with `npm run dev` (Wrangler) or deploy to Cloudflare Workers.',
+        'Signing Worker unavailable in pure static mode. Run with `npm run serve` (or `npm run dev`) locally, or deploy to Cloudflare Workers.',
     };
   }
 
@@ -204,7 +204,7 @@ export async function verifyScoreCertificate(rawInput) {
         valid: false,
         token,
         method: 'Web Crypto Ed25519 (in-browser)',
-        error: `Unexpected prefix "${prefix}" (expected "FT1").`,
+        error: 'Unexpected token prefix (expected "FT1").',
       };
     }
     const payloadBytes = fromBase64Url(payloadB64);

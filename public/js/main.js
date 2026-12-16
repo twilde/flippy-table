@@ -172,13 +172,19 @@ async function prefetchNextChallenge() {
   }
 }
 
+function isChallengeFresh(ch) {
+  return Boolean(
+    ch && typeof ch.exp === 'number' && ch.exp - Math.floor(Date.now() / 1000) >= 120
+  );
+}
+
 function consumePrefetchedChallenge() {
   const ch = prefetchedChallenge;
   prefetchedChallenge = null;
   if (signingAvailable) {
     prefetchNextChallenge();
   }
-  return ch;
+  return isChallengeFresh(ch) ? ch : null;
 }
 
 async function initCryptoCapability() {
@@ -190,7 +196,8 @@ async function initCryptoCapability() {
       : `Ed25519 · kid ${info.kid} · stateless replay-verified`;
     prefetchNextChallenge();
   } else {
-    verifyKeyMeta.textContent = 'Run via Cloudflare Worker (npm run dev) to sign & verify scores';
+    verifyKeyMeta.textContent =
+      'Run locally via npm run serve (or npm run dev) to sign & verify scores';
   }
   syncMyBestCertButton();
 }
@@ -988,5 +995,8 @@ document.addEventListener('visibilitychange', () => {
     if (game.state === 'playing') {
       game.togglePause();
     }
+  } else if (signingAvailable && !isChallengeFresh(prefetchedChallenge)) {
+    prefetchedChallenge = null;
+    prefetchNextChallenge();
   }
 });

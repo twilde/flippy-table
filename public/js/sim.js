@@ -383,14 +383,26 @@ export class FlippySim {
     } else if (pick === 'chair') {
       const h = this.randRange(66, 78);
       const w = 44;
+      const extraSpeed = this.randRange(35, 85);
+      const phase = this.randRange(0, Math.PI * 2);
+      const travelTime = (x - CHAOS_TABLE_TARGET_X) / (this.speed + extraSpeed);
+      const catchup = extraSpeed * travelTime;
+      let maxRightEdge = -Infinity;
+      for (let i = 0; i < this.obstacles.length; i++) {
+        const o = this.obstacles[i];
+        if (o.type === 'missile') continue;
+        const right = o.type === 'laser' ? Math.max(o.x1, o.x2) : o.x + o.w;
+        if (right > maxRightEdge) maxRightEdge = right;
+      }
+      const chairX = Math.max(x, maxRightEdge + catchup + 90);
       this.obstacles.push({
         type: 'chair',
-        x,
+        x: chairX,
         y: FLOOR_Y - h,
         w,
         h,
-        extraSpeed: this.randRange(35, 85),
-        phase: this.randRange(0, Math.PI * 2),
+        extraSpeed,
+        phase,
         nearMissed: false,
       });
     } else if (pick === 'lamp') {
@@ -498,31 +510,87 @@ export class FlippySim {
     this.emit('warning');
   }
 
+  isPointBlockedByObstacle(px, py, pad = 28) {
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const obs = this.obstacles[i];
+      if (obs.type === 'missile' || obs.type === 'gate') continue;
+      if (obs.type === 'laser') {
+        const hitPad = pad + 10;
+        if (pointToSegmentDistSq(px, py, obs.x1, obs.y1, obs.x2, obs.y2) < hitPad * hitPad) {
+          return true;
+        }
+      } else {
+        const lead = obs.extraSpeed ? 120 : 0;
+        if (circleIntersectsRect(px, py, pad, obs.x - lead, obs.y, obs.w + lead, obs.h)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   spawnCollectibleArc() {
     const startX = WORLD_WIDTH + 60;
     const isEspresso = this.rand() < 0.22;
     if (isEspresso) {
+      const rawY = this.randRange(CEILING_Y + 86, FLOOR_Y - 110);
+      const phase = this.randRange(0, Math.PI * 2);
+      const offsets = [0, -70, 70, -130, 130, -190, 190];
+      let chosenY = null;
+      for (let i = 0; i < offsets.length; i++) {
+        const candY = clamp(rawY + offsets[i], CEILING_Y + 60, FLOOR_Y - 70);
+        if (!this.isPointBlockedByObstacle(startX, candY, 30)) {
+          chosenY = candY;
+          break;
+        }
+      }
+      if (chosenY === null) return;
       this.collectibles.push({
         kind: 'espresso',
         x: startX,
-        y: this.randRange(CEILING_Y + 86, FLOOR_Y - 110),
-        phase: this.randRange(0, Math.PI * 2),
+        y: chosenY,
+        phase,
       });
       return;
     }
 
     const count = 3 + (this.rand() < 0.45 ? 1 : 0);
-    const baseY = this.randRange(CEILING_Y + 120, FLOOR_Y - 140);
+    const rawBaseY = this.randRange(CEILING_Y + 120, FLOOR_Y - 140);
     const arcHeight = this.randRange(42, 74);
-    for (let i = 0; i < count; i++) {
-      const norm = count === 1 ? 0 : (i / (count - 1)) * 2 - 1;
-      const offsetY = -arcHeight * (1 - norm * norm);
-      this.collectibles.push({
-        kind: 'donut',
-        x: startX + i * 48,
-        y: clamp(baseY + offsetY, CEILING_Y + 56, FLOOR_Y - 66),
-        phase: i * 0.65,
-      });
+
+    const arcOffsets = [0, -75, 75, -140, 140];
+    let bestPoints = [];
+    let bestBlocked = count + 1;
+
+    for (let s = 0; s < arcOffsets.length; s++) {
+      const shiftedBaseY = rawBaseY + arcOffsets[s];
+      const unblocked = [];
+      let blockedCount = 0;
+      for (let i = 0; i < count; i++) {
+        const norm = count === 1 ? 0 : (i / (count - 1)) * 2 - 1;
+        const offsetY = -arcHeight * (1 - norm * norm);
+        const px = startX + i * 48;
+        const py = clamp(shiftedBaseY + offsetY, CEILING_Y + 56, FLOOR_Y - 66);
+        if (this.isPointBlockedByObstacle(px, py, 26)) {
+          blockedCount++;
+        } else {
+          unblocked.push({
+            kind: 'donut',
+            x: px,
+            y: py,
+            phase: i * 0.65,
+          });
+        }
+      }
+      if (blockedCount < bestBlocked) {
+        bestBlocked = blockedCount;
+        bestPoints = unblocked;
+        if (blockedCount === 0) break;
+      }
+    }
+
+    for (let i = 0; i < bestPoints.length; i++) {
+      this.collectibles.push(bestPoints[i]);
     }
   }
 
@@ -788,6 +856,16 @@ export class FlippySim {
       const minGap = lerpNum(1.22, 0.74, speedRatio);
       const maxGap = lerpNum(1.88, 1.18, speedRatio);
       this.spawnTimer = this.randRange(minGap, maxGap);
+      let furthestRight = 0;
+      for (let i = 0; i < this.obstacles.length; i++) {
+        const o = this.obstacles[i];
+        if (o.type === 'missile') continue;
+        const right = o.type === 'laser' ? Math.max(o.x1, o.x2) : o.x + o.w;
+        if (right > furthestRight) furthestRight = right;
+      }
+      if (furthestRight > WORLD_WIDTH + 120) {
+        this.spawnTimer += (furthestRight - (WORLD_WIDTH + 120)) / this.speed;
+      }
     }
 
     // Telegraphed flying mugs / staplers

@@ -31,7 +31,7 @@ Each mode tracks its own local high score and embeds its mode (`classic`, `fiend
 
 ## Local Development
 
-Requires Node.js 20+ (no `npm install` needed):
+Requires Node.js 20+ (`npm run build`, `npm run serve`, `npm run check`, and `npm run test:crypto` require zero `npm install`):
 
 ```sh
 npm run build        # Stamp public/version.json (gitignored) with current commit SHA
@@ -40,7 +40,7 @@ npm run check        # Syntax-check all JS modules
 npm run test:crypto  # Deterministic replay + Ed25519 signing/tamper tests
 ```
 
-Or preview through Wrangler (optionally copy `.dev.vars.example` to `.dev.vars` to test with a custom signing seed):
+Or preview through Wrangler via `npx wrangler` (which downloads Wrangler if not installed; optionally copy `.dev.vars.example` to `.dev.vars` to test with a custom signing seed):
 
 ```sh
 npm run dev
@@ -56,7 +56,7 @@ openssl rand -base64 32 | npx wrangler secret put SCORE_SIGNING_KEY
 
 *(Without `SCORE_SIGNING_KEY`, the Worker falls back to a deterministic local dev key and visibly stamps `"dev": 1` into certificates so dev signatures are never confused with production ones.)*
 
-2. Deploy (runs `npm run build` automatically via `predeploy`):
+2. Deploy via `npx wrangler` (which downloads Wrangler if not installed; runs `npm run build` automatically via `predeploy`):
 
 ```sh
 npm run deploy
@@ -64,7 +64,7 @@ npm run deploy
 
 For **Cloudflare Workers Builds** (Git auto-deploy), set the Build command to `npm run build && npm run check && npm run test:crypto` (with `NODE_VERSION=22`) so `public/version.json` is stamped from `WORKERS_CI_COMMIT_SHA` on every deploy.
 
-Static files in `public/` are served directly by Cloudflare Assets; only `/api/*` requests invoke `worker/index.js`.
+Static files in `public/` are served directly by Cloudflare Assets, while unmatched requests (including `/api/*` and fallback `/version.json`) invoke `worker/index.js`.
 
 ## License
 

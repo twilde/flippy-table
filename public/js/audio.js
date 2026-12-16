@@ -20,7 +20,7 @@ export class ArcadeAudio {
         return null;
       }
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state !== 'running') {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;

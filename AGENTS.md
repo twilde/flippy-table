@@ -10,7 +10,7 @@ npm run check        # Syntax-check all client, Worker, and script ES modules
 npm run test:crypto  # Automated deterministic replay + Ed25519 signing/tamper tests
 ```
 
-No `npm install` or build step is required for local development or testing (Node.js >= 20).
+No `npm install` or build step is required for local serving (`npm run serve`) or testing (Node.js >= 20); `npm run dev` and `npm run deploy` invoke `npx wrangler`.
 
 ## Architecture
 
