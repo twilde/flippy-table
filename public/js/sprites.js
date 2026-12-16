@@ -998,9 +998,26 @@ export function drawObstacle(ctx, obs, time, view = null) {
       ctx.fillRect(x + w / 2 - 12, dy + drawerH - 13, 24, 4);
     }
 
-    // Stray manila folder or rare safety cone perched on top
-    if (Math.round(h) % 7 === 0) {
-      drawSafetyCone(ctx, x + w / 2, y, 0.85);
+    // Collectible rare safety cone perched on top, or stray manila folder
+    if (obs.hasCone) {
+      if (!obs.coneCollected) {
+        const pulse = 1 + Math.sin(time * 8) * 0.1;
+        const glow = ctx.createRadialGradient(
+          x + w / 2,
+          y - 12,
+          3,
+          x + w / 2,
+          y - 12,
+          24 * pulse
+        );
+        glow.addColorStop(0, 'rgba(255, 168, 56, 0.5)');
+        glow.addColorStop(1, 'rgba(255, 168, 56, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(x + w / 2, y - 12, 24 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        drawSafetyCone(ctx, x + w / 2, y, 0.88);
+      }
     } else {
       ctx.fillStyle = '#f0c66c';
       ctx.strokeStyle = '#3c2e16';

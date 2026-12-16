@@ -143,6 +143,7 @@ export class FlippySim {
     this.gatesSpawned = 0;
     this.donuts = 0;
     this.espressos = 0;
+    this.cones = 0;
     this.nearMisses = 0;
     this.nextMilestone = fiendish ? 5 : gateMode ? 10 : 500;
     this.lastZoneIndex = 0;
@@ -378,6 +379,8 @@ export class FlippySim {
         y: FLOOR_Y - h,
         w,
         h,
+        hasCone: Math.round(h) % 7 === 0,
+        coneCollected: false,
         nearMissed: false,
       });
     } else if (pick === 'chair') {
@@ -425,6 +428,8 @@ export class FlippySim {
         y: FLOOR_Y - cabH,
         w: 52,
         h: cabH,
+        hasCone: Math.round(cabH) % 7 === 0,
+        coneCollected: false,
         nearMissed: false,
       });
       this.obstacles.push({
@@ -445,6 +450,8 @@ export class FlippySim {
         y: FLOOR_Y - h1,
         w: 50,
         h: h1,
+        hasCone: Math.round(h1) % 7 === 0,
+        coneCollected: false,
         nearMissed: false,
       });
       this.obstacles.push({
@@ -453,6 +460,8 @@ export class FlippySim {
         y: FLOOR_Y - h2,
         w: 50,
         h: h2,
+        hasCone: Math.round(h2) % 7 === 0,
+        coneCollected: false,
         nearMissed: false,
       });
     } else if (pick === 'laser') {
@@ -966,6 +975,21 @@ export class FlippySim {
           return;
         }
 
+        // Collectible safety cone perched atop rare filing cabinets (risk-reward swoop!)
+        if (obs.type === 'cabinet' && obs.hasCone && !obs.coneCollected) {
+          const coneX = obs.x + obs.w / 2;
+          const coneY = obs.y - 14;
+          const cdx = t.x - coneX;
+          const cdy = t.y - coneY;
+          if (cdx * cdx + cdy * cdy < 40 * 40) {
+            obs.coneCollected = true;
+            const pts = 250 + t.chain * 20;
+            this.score += pts;
+            this.cones++;
+            this.emit('collect', { kind: 'cone', x: coneX, y: coneY, pts });
+          }
+        }
+
         if (
           !obs.nearMissed &&
           obs.x + obs.w < t.x - 8 &&
@@ -1020,6 +1044,7 @@ export class FlippySim {
       gatesCleared: this.gatesCleared,
       donuts: this.donuts,
       espressos: this.espressos,
+      cones: this.cones,
       nearMisses: this.nearMisses,
     };
   }

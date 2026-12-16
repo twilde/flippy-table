@@ -368,6 +368,33 @@ for (let tick = 0; tick < 60 && !ceilCrashSim.crashed; tick++) {
 }
 assert.ok(ceilCrashSim.crashed, 'Hitting the ceiling must crash in Fiendishly Hard mode');
 
+// Verify collectible safety cone atop Office Chaos filing cabinets awards bonus cleanly
+const coneSim = new FlippySim(chaosSeed, null, 'chaos');
+coneSim.applyInput(1);
+coneSim.applyInput(0);
+coneSim.table.x = 216;
+coneSim.table.y = 355;
+coneSim.table.vy = 0;
+coneSim.table.chain = 3;
+coneSim.obstacles = [
+  {
+    type: 'cabinet',
+    x: 196,
+    y: 382,
+    w: 50,
+    h: 90,
+    hasCone: true,
+    coneCollected: false,
+    nearMissed: false,
+  },
+];
+const scoreBeforeCone = coneSim.score;
+coneSim.step();
+assert.equal(coneSim.crashed, false, 'Skimming over a cone cabinet should not crash');
+assert.equal(coneSim.cones, 1, 'Skimming over a cone cabinet should collect the cone');
+assert.equal(coneSim.obstacles[0].coneCollected, true, 'Cabinet cone should be marked collected');
+assert.ok(coneSim.score - scoreBeforeCone >= 310, 'Cone bonus should be 250 + chain * 20 (310 at chain 3)');
+
 // 12. Security headers, Cache-Control, and 405 method enforcement
 assert.equal(pubRes.headers.get('cache-control'), 'public, max-age=300');
 for (const res of [pubRes, startRes, classicSign, verifyOk]) {

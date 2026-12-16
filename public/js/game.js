@@ -136,22 +136,31 @@ export class FlippyTableGame {
       this.audio?.playWarning();
     } else if (type === 'collect') {
       this.audio?.playCollect(data.kind);
-      const label = data.kind === 'espresso' ? `ESPRESSO! +${data.pts}` : `+${data.pts}`;
-      const color = data.kind === 'espresso' ? '#ffcf56' : '#ff8dc7';
-      this.addPopup(data.x, data.y - 14, label, color, data.kind === 'espresso' ? 17 : 15);
-      for (let p = 0; p < 7; p++) {
-        const ang = (p / 7) * Math.PI * 2;
+      const isCone = data.kind === 'cone';
+      const isEspresso = data.kind === 'espresso';
+      const label = isCone
+        ? `CONE! +${data.pts}`
+        : isEspresso
+          ? `ESPRESSO! +${data.pts}`
+          : `+${data.pts}`;
+      const color = isCone ? '#ff822e' : isEspresso ? '#ffcf56' : '#ff8dc7';
+      const size = isCone ? 19 : isEspresso ? 17 : 15;
+      this.addPopup(data.x, data.y - 16, label, color, size);
+      const burstCount = isCone ? 12 : 7;
+      for (let p = 0; p < burstCount; p++) {
+        const ang = (p / burstCount) * Math.PI * 2;
+        const speed = isCone ? 145 : 110;
         this.particles.push({
           x: data.x,
           y: data.y,
-          vx: Math.cos(ang) * 110,
-          vy: Math.sin(ang) * 110,
+          vx: Math.cos(ang) * speed,
+          vy: Math.sin(ang) * speed,
           gravity: 120,
-          size: 3.5,
-          life: 0.35,
-          maxLife: 0.35,
+          size: isCone ? 4 : 3.5,
+          life: isCone ? 0.45 : 0.35,
+          maxLife: isCone ? 0.45 : 0.35,
           shape: 'dot',
-          color,
+          color: isCone && p % 2 === 1 ? '#f4f8ff' : color,
         });
       }
     } else if (type === 'nearMiss') {

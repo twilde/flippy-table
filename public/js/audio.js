@@ -138,7 +138,12 @@ export class ArcadeAudio {
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    const notes = kind === 'espresso' ? [587.3, 880, 1174.7] : [523.3, 784];
+    const notes =
+      kind === 'cone'
+        ? [523.25, 659.25, 783.99, 1318.5]
+        : kind === 'espresso'
+          ? [587.3, 880, 1174.7]
+          : [523.3, 784];
     notes.forEach((freq, idx) => {
       const start = now + idx * 0.05;
       const osc = ctx.createOscillator();
