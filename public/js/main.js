@@ -656,54 +656,74 @@ for (const btn of modeButtons) {
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
     selectMode(btn.dataset.modeSelect);
+    // Pointer clicks shouldn't trap Space/Enter on the mode button when starting a run
+    if (e.detail > 0) {
+      btn.blur();
+    }
   });
 }
 
 btnSwitchModeGameover.addEventListener('click', (e) => {
   e.stopPropagation();
   selectMode(MODE_META[activeMode].nextMode);
+  if (e.detail > 0) {
+    btnSwitchModeGameover.blur();
+  }
 });
 
 // Game overlay buttons
 btnStart.addEventListener('click', (e) => {
   e.stopPropagation();
   audio.ensureContext();
+  btnStart.blur();
   game.beginRun(false);
 });
 
 btnRetry.addEventListener('click', (e) => {
   e.stopPropagation();
   audio.ensureContext();
+  btnRetry.blur();
   game.restart(false);
 });
 
 btnResume.addEventListener('click', (e) => {
   e.stopPropagation();
+  btnResume.blur();
   game.togglePause();
 });
 
 btnRestartPaused.addEventListener('click', (e) => {
   e.stopPropagation();
+  btnRestartPaused.blur();
   game.restart(false);
 });
 
-btnPause.addEventListener('click', () => {
+btnPause.addEventListener('click', (e) => {
+  if (e.detail > 0) {
+    btnPause.blur();
+  }
   game.togglePause();
 });
 
-btnMute.addEventListener('click', () => {
+btnMute.addEventListener('click', (e) => {
   const next = !audio.isMuted();
   audio.setMuted(next);
   saveMuted(next);
   syncMuteButton();
+  if (e.detail > 0) {
+    btnMute.blur();
+  }
 });
 
-btnClearBest.addEventListener('click', () => {
+btnClearBest.addEventListener('click', (e) => {
   clearHighScore(activeMode);
   game.setHighScore(0);
   summaryBest.textContent = '0';
   badgeNewBest.hidden = true;
   syncMyBestCertButton();
+  if (e.detail > 0) {
+    btnClearBest.blur();
+  }
 });
 
 // Signing flow on Game Over
@@ -907,7 +927,16 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (FLIP_KEYS.has(e.code)) {
-    if (game.state === 'playing' || !e.target.closest('button, a, summary')) {
+    const interactive = e.target.closest('button, a, summary');
+    const isAlreadyActiveModeBtn = Boolean(
+      interactive && interactive.matches('[data-mode-select].is-active')
+    );
+    // ArrowUp / W never activate HTML buttons; Space should launch when playing,
+    // when nothing interactive is focused, or when pressing Space on the already-selected mode.
+    if (game.state === 'playing' || e.code !== 'Space' || !interactive || isAlreadyActiveModeBtn) {
+      if (isAlreadyActiveModeBtn) {
+        interactive.blur();
+      }
       e.preventDefault();
       if (!flipKeyDown) {
         flipKeyDown = true;
@@ -917,15 +946,20 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (
-    e.code === 'Enter' &&
-    (game.state === 'ready' || game.state === 'gameover') &&
-    !e.target.closest('button, a, summary')
-  ) {
-    e.preventDefault();
-    game.pressFlip();
-    game.releaseFlip();
-    return;
+  if (e.code === 'Enter' && (game.state === 'ready' || game.state === 'gameover')) {
+    const interactive = e.target.closest('button, a, summary');
+    const isAlreadyActiveModeBtn = Boolean(
+      interactive && interactive.matches('[data-mode-select].is-active')
+    );
+    if (!interactive || isAlreadyActiveModeBtn) {
+      if (isAlreadyActiveModeBtn) {
+        interactive.blur();
+      }
+      e.preventDefault();
+      game.pressFlip();
+      game.releaseFlip();
+      return;
+    }
   }
 
   if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) {
