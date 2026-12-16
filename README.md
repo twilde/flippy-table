@@ -22,7 +22,7 @@ Each mode tracks its own local high score and embeds its mode (`classic`, `fiend
 - **Cryptographic high-score signing & verification**:
   - **Stateless Run Challenges (`FTR1.…`)**: Before each run, `POST /api/run/start` mints an Ed25519-signed random PRNG seed and timestamp.
   - **Deterministic Headless Replay (`POST /api/score/sign`)**: Both the browser and Cloudflare Worker share the exact fixed-timestep (`60 Hz`) simulation in `public/js/sim.js` (`mulberry32` PRNG). When you click **Sign Score**, the Worker verifies the challenge signature and elapsed real-time window, replays your compact input log headlessly in ~1–3 ms, and signs the confirmed score as an **Ed25519 certificate (`FT1.…`)** with optional 8-char arcade initials.
-  - **In-browser Verification**: Paste any `FT1.…` token or open a `#verify=FT1.…` link to verify the Ed25519 signature directly in the browser with Web Crypto (`GET /api/public-key`), or via `POST /api/score/verify`. Includes a **Tamper 1 Byte** button to watch signature verification fail live.
+  - **In-browser Verification**: Paste any `FT1.…` token or open a `#verify=FT1.…` link to verify the Ed25519 signature directly in the browser with Web Crypto (`GET /api/public-key`), or via `POST /api/score/verify`.
 
 ### Honest threat model
 

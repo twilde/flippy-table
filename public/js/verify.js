@@ -46,18 +46,6 @@ export function buildShareUrl(token) {
   return `${base}#verify=${encodeURIComponent(token)}`;
 }
 
-export function tamperTokenPayload(rawInput) {
-  const token = extractTokenString(rawInput);
-  const parts = token.split('.');
-  if (parts.length !== 3 || parts[1].length < 4) return token;
-  const payload = parts[1];
-  const idx = Math.floor(payload.length / 2);
-  const ch = payload[idx];
-  const replacement = ch === 'A' ? 'B' : 'A';
-  parts[1] = payload.slice(0, idx) + replacement + payload.slice(idx + 1);
-  return parts.join('.');
-}
-
 function clearPublicKeyCache() {
   publicKeyCache = null;
   importedCryptoKey = null;

@@ -22,7 +22,6 @@ import {
   signRunReplay,
   verifyScoreCertificate,
   buildShareUrl,
-  tamperTokenPayload,
   extractTokenString,
   getModeLabel,
 } from './verify.js';
@@ -138,7 +137,6 @@ const verifyKeyMeta = document.getElementById('verify-key-meta');
 const verifyInput = document.getElementById('verify-input');
 const btnRunVerify = document.getElementById('btn-run-verify');
 const btnLoadMyCert = document.getElementById('btn-load-my-cert');
-const btnTestTamper = document.getElementById('btn-test-tamper');
 const verifyResult = document.getElementById('verify-result');
 
 const persistent = isPersistentStorageAvailable();
@@ -155,7 +153,6 @@ let signingAvailable = false;
 let prefetchedChallenge = null;
 let prefetchInFlight = false;
 let latestSignedToken = '';
-let lastVerifiedToken = '';
 let verifySeq = 0;
 let signSeq = 0;
 let lastFocusedBeforeModal = null;
@@ -371,8 +368,6 @@ function renderVerifyResult(res) {
 
   if (!res.valid) {
     verifyResult.classList.add('is-invalid');
-    btnTestTamper.hidden = true;
-    lastVerifiedToken = '';
 
     const banner = document.createElement('div');
     banner.className = 'verify-banner';
@@ -394,8 +389,6 @@ function renderVerifyResult(res) {
 
   const p = res.payload || {};
   const certMode = p.m === 'classic' ? 'classic' : p.m === 'fiendish' ? 'fiendish' : 'chaos';
-  lastVerifiedToken = res.token || '';
-  btnTestTamper.hidden = !lastVerifiedToken;
   verifyResult.classList.add(res.dev ? 'is-dev' : 'is-valid');
 
   const banner = document.createElement('div');
@@ -839,13 +832,6 @@ btnLoadMyCert.addEventListener('click', () => {
     verifyInput.value = saved;
     runVerification(saved);
   }
-});
-
-btnTestTamper.addEventListener('click', () => {
-  if (!lastVerifiedToken) return;
-  const tampered = tamperTokenPayload(lastVerifiedToken);
-  verifyInput.value = tampered;
-  runVerification(tampered);
 });
 
 verifyInput.addEventListener('paste', () => {
